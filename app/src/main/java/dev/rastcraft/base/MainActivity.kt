@@ -27,6 +27,7 @@ class MainActivity : Activity() {
     private var file = "main.rhai"
     private var patch = ""
     private var saved = ""
+    private var sceneDialog: Preview? = null
     private var ready = false
     private var changing = false
     private val prefs by lazy { getSharedPreferences("workspace", MODE_PRIVATE) }
@@ -117,6 +118,12 @@ class MainActivity : Activity() {
         when (val cmd = parts.first()) {
             "stop", "ls", "projects", "help" -> call(cmd)
             "save" -> save {}
+            "scene" -> save { call("run") {
+                output.text = it
+                if (!isFinishing && sceneDialog?.isShowing != true) {
+                    sceneDialog = Preview(this).also { it.show() }
+                }
+            } }
             "run", "current", "lines" -> save { call(cmd) }
             "open" -> save { load(project, arg ?: file) }
             "project" -> save { load(arg ?: project, "", true) }
@@ -157,6 +164,7 @@ class MainActivity : Activity() {
             })
         }
         action("▶ Проект") { terminal("run") }
+        action("Сцена 2D") { terminal("scene") }
         action("Стоп") { terminal("stop") }
         action("Сохранить") { terminal("save") }
         action("Проекты") { call("projects") { list ->
@@ -242,6 +250,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        sceneDialog?.dismiss()
         editor.release()
         super.onDestroy()
     }

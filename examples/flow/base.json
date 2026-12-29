@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "id": "flow",
+  "name": "Потоки",
+  "entry": "main.rhai",
+  "runtime": "rhai"
+}

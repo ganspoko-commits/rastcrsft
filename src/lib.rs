@@ -1,4 +1,7 @@
+#[cfg(target_os = "android")]
+mod gpu;
 mod patch;
+mod scene;
 use anyhow::{ensure, Result};
 use bevy_ecs::prelude::*;
 use jni::{
@@ -17,11 +20,6 @@ use std::{
 };
 static STOP: AtomicBool = AtomicBool::new(false);
 static LOCK: Mutex<()> = Mutex::new(());
-#[derive(Component)]
-struct Body {
-    x: f64,
-    v: f64,
-}
 fn run(src: &str) -> Result<String> {
     let world = Arc::new(Mutex::new(World::new()));
     let log = Arc::new(Mutex::new(String::new()));
@@ -39,28 +37,7 @@ fn run(src: &str) -> Result<String> {
             o.push('\n')
         }
     });
-    let w = world.clone();
-    engine.register_fn("create_body", move |x: f64, v: f64| {
-        w.lock().unwrap().spawn(Body { x, v }).id().to_bits() as i64
-    });
-    let w = world.clone();
-    engine.register_fn("step", move |dt: f64| {
-        let mut w = w.lock().unwrap();
-        for mut b in w.query::<&mut Body>().iter_mut(&mut w) {
-            b.x += b.v * dt;
-        }
-    });
-    engine.register_fn(
-        "position",
-        move |id: i64| -> Result<f64, Box<rhai::EvalAltResult>> {
-            let w = world.lock().unwrap();
-            Entity::try_from_bits(id as u64)
-                .ok()
-                .and_then(|e| w.get::<Body>(e))
-                .map(|b| b.x)
-                .ok_or_else(|| "Нет сущности".into())
-        },
-    );
+    scene::bind(&mut engine, &world);
     let value = engine
         .eval::<rhai::Dynamic>(src)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -68,6 +45,7 @@ fn run(src: &str) -> Result<String> {
     if !value.is_unit() {
         s.push_str(&value.to_string());
     }
+    *scene::ACTIVE.lock().unwrap() = Some(world);
     Ok(s)
 }
 fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Result<String> {
@@ -131,7 +109,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             run(&src)
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),
-        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • current • stop • lines • preview • apply • undo".into()),
+        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • scene • current • stop • lines • preview • apply • undo".into()),
         _ => anyhow::bail!("Неизвестная команда"),
     }
 }

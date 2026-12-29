@@ -1,0 +1,63 @@
+package dev.rastcraft.base
+
+import java.io.*
+import java.nio.file.Files
+import java.util.zip.*
+import org.json.JSONObject
+
+internal object Archives {
+    fun export(root: File, output: OutputStream) {
+        ZipOutputStream(output.buffered()).use { zip ->
+            root.walkTopDown().onEnter { it == root || !it.name.startsWith('.') }
+                .filter { it.isFile && !it.name.startsWith('.') }.forEach { file ->
+                    zip.putNextEntry(ZipEntry(file.relativeTo(root).invariantSeparatorsPath))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
+        }
+    }
+
+    private fun safe(name: String): String {
+        require(name.split('/').all {
+            it.isNotBlank() && !it.startsWith('.') && '\\' !in it && ':' !in it && '\u0000' !in it
+        }) { "Недопустимый путь" }
+        return name
+    }
+
+    fun restore(base: File, name: String, input: InputStream): String {
+        require('/' !in name)
+        val project = File(base, safe(name))
+        require(!project.exists()) { "Проект уже существует" }
+        val tmp = Files.createTempDirectory(base.toPath(), ".import").toFile()
+        try {
+            ZipInputStream(input.buffered()).use { zip ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val entry = zip.nextEntry ?: break
+                    val dest = File(tmp, safe(entry.name.removeSuffix("/")))
+                    if (entry.isDirectory) {
+                        require(dest.mkdirs() || dest.isDirectory)
+                    } else {
+                        dest.parentFile!!.mkdirs()
+                        require(dest.createNewFile()) { "Повтор файла" }
+                        dest.outputStream().use { out ->
+                            while (true) {
+                                val count = zip.read(buffer)
+                                if (count < 0) break
+                                check(tmp.usableSpace > 32L * 1024 * 1024) { "Недостаточно места" }
+                                out.write(buffer, 0, count)
+                            }
+                        }
+                    }
+                }
+            }
+            val manifest = JSONObject(File(tmp, "base.json").readText())
+            val entry = safe(manifest.getString("entry"))
+            require(File(tmp, entry).isFile) { "Нет точки входа" }
+            Files.move(tmp.toPath(), project.toPath())
+            return entry
+        } finally {
+            tmp.deleteRecursively()
+        }
+    }
+}

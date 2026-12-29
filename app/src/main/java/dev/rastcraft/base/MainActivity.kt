@@ -6,7 +6,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Bundle
-import android.view.View
+import java.io.File
 import android.widget.*
 import io.github.rosemoe.sora.widget.CodeEditor
 import io.github.rosemoe.sora.widget.schemes.SchemeDarcula
@@ -142,6 +142,17 @@ class MainActivity : Activity() {
                 type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE)
             }, 1)
         }
+        action("Экспорт ZIP") { save {
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_TITLE, "$project.zip")
+            }, 2)
+        } }
+        action("Импорт ZIP") {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "application/zip"
+            }, 3)
+        }
         action("Откат") { terminal("undo") }
         action("↶") { editor.undo() }
         action("↷") { editor.redo() }
@@ -166,6 +177,30 @@ class MainActivity : Activity() {
     override fun onActivityResult(code: Int, result: Int, intent: Intent?) {
         super.onActivityResult(code, result, intent)
         val uri = intent?.data ?: return
+        if (result != RESULT_OK) return
+        val base = File(filesDir, "projects")
+        if (code == 2) {
+            val root = File(base, project)
+            worker.execute {
+                val status = runCatching {
+                    contentResolver.openOutputStream(uri, "wt")!!.use { Archives.export(root, it) }
+                    "ZIP сохранён"
+                }.getOrElse { it.message }
+                runOnUiThread { output.text = status }
+            }
+        }
+        if (code == 3) ask("Имя нового проекта") { name ->
+            save {
+                worker.execute {
+                    val entry = runCatching {
+                        contentResolver.openInputStream(uri)!!.use { Archives.restore(base, name, it) }
+                    }
+                    runOnUiThread {
+                        if (!isDestroyed) entry.fold({ load(name, it) }) { output.text = it.message }
+                    }
+                }
+            }
+        }
         if (code == 1 && result == RESULT_OK) save {
             worker.execute {
                 val value = runCatching {

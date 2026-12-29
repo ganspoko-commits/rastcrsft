@@ -1,0 +1,118 @@
+{
+  "version": 1,
+  "last_id": 9,
+  "gravity": [
+    0,
+    -9.81
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "name": "Ось",
+      "parent": 0,
+      "shape": "circle",
+      "x": 0,
+      "y": -0.6,
+      "width": 0.64,
+      "height": 0.64,
+      "color": 16767865,
+      "physics": "fixed"
+    },
+    {
+      "id": 2,
+      "name": "Рычаг",
+      "parent": 1,
+      "shape": "rectangle",
+      "x": 0,
+      "y": 0,
+      "width": 11,
+      "height": 0.38,
+      "color": 3392940,
+      "physics": "dynamic"
+    },
+    {
+      "id": 3,
+      "name": "Левый шар",
+      "parent": 0,
+      "shape": "circle",
+      "x": -3.6,
+      "y": 2.1,
+      "width": 1.5,
+      "height": 1.5,
+      "color": 16750683,
+      "physics": "dynamic"
+    },
+    {
+      "id": 4,
+      "name": "Правый шар",
+      "parent": 0,
+      "shape": "circle",
+      "x": 3.3,
+      "y": 3.8,
+      "width": 1.1,
+      "height": 1.1,
+      "color": 10192634,
+      "physics": "dynamic"
+    },
+    {
+      "id": 5,
+      "name": "Основание",
+      "parent": 0,
+      "shape": "rectangle",
+      "x": 0,
+      "y": -4.8,
+      "width": 17,
+      "height": 0.4,
+      "color": 5274536,
+      "physics": "fixed"
+    },
+    {
+      "id": 6,
+      "name": "Левая стенка",
+      "parent": 5,
+      "shape": "rectangle",
+      "x": -8.3,
+      "y": 2.65,
+      "width": 0.4,
+      "height": 5.3,
+      "color": 5274536,
+      "physics": "fixed"
+    },
+    {
+      "id": 7,
+      "name": "Правая стенка",
+      "parent": 5,
+      "shape": "rectangle",
+      "x": 8.3,
+      "y": 2.65,
+      "width": 0.4,
+      "height": 5.3,
+      "color": 5274536,
+      "physics": "fixed"
+    },
+    {
+      "id": 8,
+      "name": "Левый ограничитель",
+      "parent": 5,
+      "shape": "circle",
+      "x": -4,
+      "y": 2.1,
+      "width": 0.8,
+      "height": 0.8,
+      "color": 15907944,
+      "physics": "fixed"
+    },
+    {
+      "id": 9,
+      "name": "Правый ограничитель",
+      "parent": 5,
+      "shape": "circle",
+      "x": 4,
+      "y": 2.1,
+      "width": 0.8,
+      "height": 0.8,
+      "color": 15907944,
+      "physics": "fixed"
+    }
+  ]
+}

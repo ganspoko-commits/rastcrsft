@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "id": "balance",
+  "name": "Балансир",
+  "runtime": "rhai",
+  "entry": "main.rhai",
+  "scene": "scene.json"
+}

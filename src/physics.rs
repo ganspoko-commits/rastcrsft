@@ -39,7 +39,7 @@ fn vector(x: f64, y: f64) -> Script<Vector<f32>> {
     Ok(vector![x as f32, y as f32])
 }
 
-fn attach(w: &mut World, id: i64, dynamic: bool) -> Script<()> {
+pub(crate) fn attach(w: &mut World, id: i64, dynamic: bool) -> Script<()> {
     let e = entity(id)?;
     if w.get::<Physical>(e).is_some() {
         return Err("Физика уже включена".into());
@@ -342,4 +342,9 @@ mod tests {
             );
         }
     }
+}
+
+pub(crate) fn scene_gravity(world: &mut World, x: f64, y: f64) {
+    world.init_resource::<Physics>();
+    world.resource_mut::<Physics>().gravity = vector![x as f32, y as f32];
 }

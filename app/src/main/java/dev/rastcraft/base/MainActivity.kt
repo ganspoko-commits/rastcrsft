@@ -57,12 +57,29 @@ class MainActivity : Activity() {
         if (cmd == "stop") job.run() else worker.execute(job)
     }
 
+    internal fun sceneRequest(owner: String, cmd: String, data: String): String {
+        val input = JSONArray(listOf(filesDir.absolutePath + "/projects", owner, cmd, "", data))
+        return JSONObject(request(input.toString())).getStringOrThrow()
+    }
+
+    private fun openDesigner() {
+        val owner = project
+        call("edit.start") { scenePath ->
+            if (owner == project && !isFinishing && sceneDialog?.isShowing != true) {
+                sceneDialog = Preview(this, owner) {
+                    if (!isDestroyed && !isFinishing && owner == project && file == scenePath &&
+                        editor.text.toString() == saved) load(owner, scenePath)
+                }.also { it.show() }
+            }
+        }
+    }
+
     private fun JSONObject.getStringOrThrow(): String {
         if (has("error")) error(getString("error"))
         return getString("ok")
     }
 
-    private fun load(p: String, f: String, init: Boolean = false) {
+    private fun load(p: String, f: String, init: Boolean = false, after: () -> Unit = {}) {
         if (init && f.isEmpty()) {
             call("init", p = p, f = "base.json") {
                 val entry = runCatching { JSONObject(it).getString("entry") }.getOrDefault("base.json")
@@ -78,6 +95,7 @@ class MainActivity : Activity() {
             saved = it
             editor.setText(it)
             prefs.edit().putString("project", p).putString("file", f).apply()
+            after()
         }
     }
 
@@ -118,6 +136,12 @@ class MainActivity : Activity() {
         when (val cmd = parts.first()) {
             "stop", "ls", "projects", "help" -> call(cmd)
             "save" -> save {}
+            "design" -> save { openDesigner() }
+            "visual" -> if (!arg.isNullOrBlank()) save {
+                call("visual", p = arg, f = "main.rhai") {
+                    load(arg, "main.rhai", after = { openDesigner() })
+                }
+            }
             "scene" -> save { call("run") {
                 output.text = it
                 if (!isFinishing && sceneDialog?.isShowing != true) {
@@ -165,6 +189,8 @@ class MainActivity : Activity() {
         }
         action("▶ Проект") { terminal("run") }
         action("Сцена 2D") { terminal("scene") }
+        action("Конструктор") { terminal("design") }
+        action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
         action("Стоп") { terminal("stop") }
         action("Сохранить") { terminal("save") }
         action("Проекты") { call("projects") { list ->

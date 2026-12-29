@@ -1,3 +1,4 @@
+mod design;
 #[cfg(target_os = "android")]
 mod gpu;
 mod patch;
@@ -21,8 +22,8 @@ use std::{
 };
 static STOP: AtomicBool = AtomicBool::new(false);
 static LOCK: Mutex<()> = Mutex::new(());
-fn run(src: &str) -> Result<String> {
-    let world = Arc::new(Mutex::new(World::new()));
+fn run(src: &str, initial: World) -> Result<String> {
+    let world = Arc::new(Mutex::new(initial));
     let log = Arc::new(Mutex::new(String::new()));
     let mut engine = rhai::Engine::new();
     engine.disable_symbol("import");
@@ -39,6 +40,7 @@ fn run(src: &str) -> Result<String> {
         }
     });
     scene::bind(&mut engine, &world);
+    design::bind(&mut engine, &world);
     let value = engine
         .eval::<rhai::Dynamic>(src)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -57,7 +59,13 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!project.contains('/'), "Имя проекта");
     let root = patch::path(base, project)?;
-    if cmd == "init" && !root.exists() {
+    if cmd == "visual" {
+        ensure!(
+            !root.try_exists()?,
+            "Проект уже существует. Откройте его через «Проекты»"
+        )
+    }
+    if matches!(cmd, "init" | "visual") && !root.exists() {
         fs::create_dir_all(base)?;
         let tmp = tempfile::tempdir_in(base)?;
         patch::write(
@@ -70,13 +78,30 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             &tmp.path().join("main.rhai"),
             "let id = create_body(0.0, 3.0);\nstep(2.0);\nprint(position(id));\n",
         )?;
+        if cmd == "visual" {
+            let mut manifest: serde_json::Value =
+                serde_json::from_str(&fs::read_to_string(tmp.path().join("base.json"))?)?;
+            manifest["scene"] = json!("scene.json");
+            patch::write(
+                &tmp.path().join("base.json"),
+                &serde_json::to_string_pretty(&manifest)?,
+            )?;
+            patch::write(
+                &tmp.path().join("scene.json"),
+                &serde_json::to_string_pretty(
+                    &json!({"version":1,"gravity":[0.0,-9.81],"nodes":[]}),
+                )?,
+            )?;
+            patch::write(&tmp.path().join("main.rhai"),"// Создайте объекты в конструкторе. Для обращения к объекту используйте scene_entity(id).\n")?;
+        }
         fs::rename(tmp.path(), &root)?;
     }
     ensure!(root.is_dir(), "Проект отсутствует");
     patch::recover(&root)?;
     let read = |s: &str| -> Result<String> { Ok(fs::read_to_string(patch::path(&root, s)?)?) };
     match cmd {
-        "init" | "open" => read(file),
+        "init" | "open" | "visual" => read(file),
+        cmd if cmd.starts_with("edit.")=>design::action(&root,cmd,data),
         "save" => {
             patch::write(&patch::path(&root, file)?, data)?;
             Ok("Сохранено".into())
@@ -95,9 +120,11 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
         "lines" => Ok(read(file)?.lines().count().to_string()),
         "run" | "current" => {
             STOP.store(false, Ordering::Relaxed);
+            let mut initial=World::new();
             let src = if cmd == "run" {
                 let m: serde_json::Value = serde_json::from_str(&read("base.json")?)?;
                 ensure!(m["runtime"] == "rhai", "Поддерживается только Rhai");
+                initial=design::load(&root,&m)?;
                 read(
                     m["entry"]
                         .as_str()
@@ -107,10 +134,10 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
                 ensure!(file.ends_with(".rhai"), "Нужен файл .rhai");
                 read(file)?
             };
-            run(&src)
+            run(&src,initial)
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),
-        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • scene • current • stop • lines • preview • apply • undo".into()),
+        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • current • stop • lines • preview • apply • undo".into()),
         _ => anyhow::bail!("Неизвестная команда"),
     }
 }

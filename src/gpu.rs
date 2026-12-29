@@ -40,7 +40,7 @@ struct Renderer {
     config: g::SurfaceConfiguration,
     pipeline: g::RenderPipeline,
     buffer: g::Buffer,
-    instances: Vec<[f32; 7]>,
+    instances: Vec<[f32; 10]>,
     accumulator: f64,
 }
 fn allocate(device: &g::Device, size: u64) -> g::Buffer {
@@ -81,9 +81,9 @@ impl Renderer {
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &[g::VertexBufferLayout {
-                    array_stride: 28,
+                    array_stride: 40,
                     step_mode: g::VertexStepMode::Instance,
-                    attributes: &g::vertex_attr_array![0=>Float32x4,1=>Float32x3],
+                    attributes: &g::vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x3],
                 }],
             },
             primitive: Default::default(),
@@ -117,7 +117,14 @@ impl Renderer {
             format!("{:?} • {}", info.backend, info.name),
         ))
     }
-    fn frame(&mut self, width: u32, height: u32, elapsed: f64, span: f32) -> Result<()> {
+    fn frame(
+        &mut self,
+        width: u32,
+        height: u32,
+        elapsed: f64,
+        span: f32,
+        center: [f32; 2],
+    ) -> Result<()> {
         if (width, height) != (self.config.width, self.config.height) {
             self.config.width = width;
             self.config.height = height;
@@ -144,6 +151,7 @@ impl Renderer {
                 &mut world,
                 width as f32 / height as f32,
                 span,
+                center,
                 &mut self.instances,
             );
         }
@@ -210,6 +218,8 @@ pub extern "system" fn Java_dev_rastcraft_base_Preview_render(
     height: i32,
     dt: f64,
     span: f32,
+    cx: f32,
+    cy: f32,
 ) -> jstring {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         GPU.with(|slot| -> Result<Option<String>> {
@@ -228,7 +238,7 @@ pub extern "system" fn Java_dev_rastcraft_base_Preview_render(
                 status = Some(name);
             }
             let renderer = slot.as_mut().ok_or_else(|| anyhow!("Нет контекста GPU"))?;
-            renderer.frame(width as u32, height as u32, dt, span)?;
+            renderer.frame(width as u32, height as u32, dt, span, [cx, cy])?;
             Ok(status)
         })
     }))

@@ -11,7 +11,7 @@ import android.widget.*
 /** Only the rendering thread touches the native GPU context. */
 internal class Preview(activity: Activity) : Dialog(activity, android.R.style.Theme_Material_NoActionBar),
     TextureView.SurfaceTextureListener, Choreographer.FrameCallback {
-    private external fun render(surface: Surface?, width: Int, height: Int, dt: Double, span: Float): String?
+    private external fun render(surface: Surface?, width: Int, height: Int, dt: Double, span: Float, cx: Float, cy: Float): String?
     private val worker = HandlerThread("BASE Vulkan").apply { start() }
     private val handler = Handler(worker.looper)
     private val texture = TextureView(activity)
@@ -21,6 +21,8 @@ internal class Preview(activity: Activity) : Dialog(activity, android.R.style.Th
     private var last = 0L
     private var steps = 0
     private var span = 24f
+    private var centerX = 0f
+    private var centerY = 0f
     private var dirty = true
     private var busy = false
     private var active = false
@@ -48,6 +50,38 @@ internal class Preview(activity: Activity) : Dialog(activity, android.R.style.Th
         button("Шаг") { if (!running) steps++ }
         button("+") { span = (span / 1.4f).coerceAtLeast(0.001f); dirty = true }
         button("−") { span = (span * 1.4f).coerceAtMost(1e8f); dirty = true }
+        button("Центр") { centerX = 0f; centerY = 0f; span = 24f; dirty = true }
+        val zoom = ScaleGestureDetector(activity, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                val width = texture.width.coerceAtLeast(1)
+                val before = span
+                span = (span / detector.scaleFactor).coerceIn(0.001f, 1e8f)
+                centerX += (detector.focusX - width / 2f) * (before - span) / width
+                centerY -= (detector.focusY - texture.height / 2f) * (before - span) / width
+                dirty = true
+                return true
+            }
+        })
+        var x = 0f
+        var y = 0f
+        var dragging = false
+        texture.setOnTouchListener { view, event ->
+            zoom.onTouchEvent(event)
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { x = event.x; y = event.y; dragging = true }
+                MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> dragging = false
+                MotionEvent.ACTION_MOVE -> if (dragging && event.pointerCount == 1) {
+                    val units = span / view.width.coerceAtLeast(1)
+                    centerX -= (event.x - x) * units
+                    centerY += (event.y - y) * units
+                    x = event.x
+                    y = event.y
+                    dirty = true
+                }
+                MotionEvent.ACTION_UP -> { dragging = false; view.performClick() }
+            }
+            true
+        }
         root.addView(HorizontalScrollView(activity).apply { addView(controls) })
         root.addView(status)
         texture.surfaceTextureListener = this
@@ -58,7 +92,7 @@ internal class Preview(activity: Activity) : Dialog(activity, android.R.style.Th
             clock.removeFrameCallback(this)
             pending?.release()
             pending = null
-            handler.post { render(null, 0, 0, 0.0, span); worker.quitSafely() }
+            handler.post { render(null, 0, 0, 0.0, 1f, 0f, 0f); worker.quitSafely() }
         }
     }
 
@@ -88,9 +122,11 @@ internal class Preview(activity: Activity) : Dialog(activity, android.R.style.Th
         dirty = false
         busy = true
         val scale = span
+        val cx = centerX
+        val cy = centerY
         val generation = epoch
         handler.post {
-            val result = try { render(target, w, h, dt, scale) } finally { target?.release() }
+            val result = try { render(target, w, h, dt, scale, cx, cy) } finally { target?.release() }
             texture.post {
                 busy = false
                 if (generation == epoch && result != null) {
@@ -115,7 +151,7 @@ internal class Preview(activity: Activity) : Dialog(activity, android.R.style.Th
         pending = null
         if (closed) return true
         handler.post {
-            render(null, 0, 0, 0.0, 1f)
+            render(null, 0, 0, 0.0, 1f, 0f, 0f)
             t.release()
         }
         return false

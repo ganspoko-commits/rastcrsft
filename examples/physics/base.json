@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "id": "physics",
+  "name": "Каскад",
+  "runtime": "rhai",
+  "entry": "main.rhai"
+}

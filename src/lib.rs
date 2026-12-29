@@ -1,6 +1,7 @@
 #[cfg(target_os = "android")]
 mod gpu;
 mod patch;
+mod physics;
 mod scene;
 use anyhow::{ensure, Result};
 use bevy_ecs::prelude::*;

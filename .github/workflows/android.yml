@@ -18,7 +18,7 @@ jobs:
       - run: rustup toolchain install 1.89.0 --profile minimal --target aarch64-linux-android && rustup override set 1.89.0
       - run: cargo test --locked
       - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash native.sh
-      - run: gradle :app:assembleDebug
+      - run: gradle :app:testDebugUnitTest :app:assembleDebug
       - run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep lib/arm64-v8a/libbase_core.so
       - uses: actions/upload-artifact@v4
         with:

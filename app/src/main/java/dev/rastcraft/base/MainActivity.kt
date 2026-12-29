@@ -27,15 +27,30 @@ class MainActivity : Activity() {
     private var file = "main.rhai"
     private var patch = ""
     private var saved = ""
+    private var ready = false
+    private var changing = false
     private val prefs by lazy { getSharedPreferences("workspace", MODE_PRIVATE) }
 
     private fun call(cmd: String, data: String = "", p: String = project, f: String = file,
                      success: (String) -> Unit = { output.text = it }) {
+        if (cmd in listOf("apply", "undo", "open", "init")) {
+            changing = true
+            editor.isEditable = false
+        }
         val input = JSONArray(listOf(filesDir.absolutePath + "/projects", p, cmd, f, data)).toString()
         val job = Runnable {
             val result = runCatching { JSONObject(request(input)).getStringOrThrow() }
             runOnUiThread {
-                if (!isDestroyed) result.fold(success) { output.text = it.message }
+                if (!isDestroyed) {
+                    if (cmd in listOf("apply", "undo", "open", "init")) {
+                        changing = false
+                        editor.isEditable = true
+                    }
+                    result.fold(success) {
+                        output.text = it.message
+                        if (!ready && f != "base.json") load(p, "base.json")
+                    }
+                }
             }
         }
         if (cmd == "stop") job.run() else worker.execute(job)
@@ -47,7 +62,15 @@ class MainActivity : Activity() {
     }
 
     private fun load(p: String, f: String, init: Boolean = false) {
+        if (init && f.isEmpty()) {
+            call("init", p = p, f = "base.json") {
+                val entry = runCatching { JSONObject(it).getString("entry") }.getOrDefault("base.json")
+                load(p, entry)
+            }
+            return
+        }
         call(if (init) "init" else "open", p = p, f = f) {
+            ready = true
             project = p
             file = f
             titleView.text = "  BASE   /   $p   /   $f"
@@ -58,7 +81,12 @@ class MainActivity : Activity() {
     }
 
     private fun save(then: () -> Unit) {
+        if (!ready || changing) return
         val text = editor.text.toString()
+        if (text == saved) {
+            then()
+            return
+        }
         call("save", text) {
             saved = text
             output.text = it
@@ -83,6 +111,7 @@ class MainActivity : Activity() {
     }
 
     private fun terminal(command: String) {
+        if (changing && command != "stop") return
         val parts = command.trim().split(" ", limit = 2)
         val arg = parts.getOrNull(1)
         when (val cmd = parts.first()) {
@@ -90,7 +119,7 @@ class MainActivity : Activity() {
             "save" -> save {}
             "run", "current", "lines" -> save { call(cmd) }
             "open" -> save { load(project, arg ?: file) }
-            "project" -> save { load(arg ?: project, "main.rhai", true) }
+            "project" -> save { load(arg ?: project, "", true) }
             "new" -> if (!arg.isNullOrBlank()) save {
                 checkPatch(JSONObject().put("file", arg).put("create", "").toString())
             }
@@ -98,6 +127,7 @@ class MainActivity : Activity() {
             "apply", "undo" -> if (saved == editor.text.toString()) {
                 call(cmd, patch) {
                     output.text = it
+                    ready = false
                     load(project, file)
                 }
             } else output.text = "Сначала сохраните файл"

@@ -20,7 +20,7 @@ rustup toolchain install 1.89.0 --profile minimal --target aarch64-linux-android
 rustup override set 1.89.0
 cargo test --locked
 bash native.sh
-gradle :app:assembleDebug
+gradle :app:testDebugUnitTest :app:assembleDebug
 ```
 
 APK находится в app/build/outputs/apk/debug. CI использует оптимизированное ядро и отладочную подпись приложения. Ключи выпуска отсутствуют. Это сборка самой BASE.

@@ -20,6 +20,8 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
+    testImplementation "junit:junit:4.13.2"
+    testImplementation "org.json:json:20250107"
     implementation 'io.github.Rosemoe.sora-editor:editor:0.23.5'
 }
 tasks.register('verifyCore') {

@@ -1,3 +1,4 @@
+mod assets;
 mod design;
 #[cfg(target_os = "android")]
 mod gpu;
@@ -22,7 +23,8 @@ use std::{
 };
 static STOP: AtomicBool = AtomicBool::new(false);
 static LOCK: Mutex<()> = Mutex::new(());
-fn run(src: &str, initial: World) -> Result<String> {
+fn run(src: &str, mut initial: World, resources: assets::Assets) -> Result<String> {
+    initial.insert_resource(resources.clone());
     let world = Arc::new(Mutex::new(initial));
     let log = Arc::new(Mutex::new(String::new()));
     let mut engine = rhai::Engine::new();
@@ -39,6 +41,7 @@ fn run(src: &str, initial: World) -> Result<String> {
             o.push('\n')
         }
     });
+    assets::bind(&mut engine, resources);
     scene::bind(&mut engine, &world);
     design::bind(&mut engine, &world);
     let value = engine
@@ -52,6 +55,10 @@ fn run(src: &str, initial: World) -> Result<String> {
     Ok(s)
 }
 fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Result<String> {
+    if cmd == "memory.trim" {
+        assets::relieve_pressure();
+        return Ok(String::new());
+    }
     if cmd == "stop" {
         STOP.store(true, Ordering::Relaxed);
         return Ok("Запрошена остановка".into());
@@ -117,6 +124,10 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             names.sort();
             Ok(names.join("\n"))
         }
+        "asset" => {
+            STOP.store(false,Ordering::Relaxed);
+            assets::project(&root).command(data)
+        }
         "lines" => Ok(read(file)?.lines().count().to_string()),
         "run" | "current" => {
             STOP.store(false, Ordering::Relaxed);
@@ -134,10 +145,10 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
                 ensure!(file.ends_with(".rhai"), "Нужен файл .rhai");
                 read(file)?
             };
-            run(&src,initial)
+            run(&src,initial,assets::project(&root))
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),
-        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • current • stop • lines • preview • apply • undo".into()),
+        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • asset help • current • stop • lines • preview • apply • undo".into()),
         _ => anyhow::bail!("Неизвестная команда"),
     }
 }

@@ -188,7 +188,11 @@ pub fn load(root: &Path, manifest: &serde_json::Value) -> Result<World> {
     if manifest.get("scene").is_none() {
         return Ok(World::new());
     }
-    serde_json::from_str::<Document>(&fs::read_to_string(file(root, manifest)?)?)?.build()
+    file(root, manifest)?;
+    let name = manifest["scene"]
+        .as_str()
+        .ok_or_else(|| anyhow!("Проверьте поле scene"))?;
+    crate::assets::project(root).json::<Document>(name)?.build()
 }
 
 struct Session {

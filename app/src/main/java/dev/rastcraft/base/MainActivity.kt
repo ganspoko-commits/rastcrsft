@@ -20,6 +20,9 @@ class MainActivity : Activity() {
         private val worker = Executors.newSingleThreadExecutor()
     }
     private external fun request(input: String): String
+    private external fun importResource(input: String, fd: Int): String
+    private external fun importProgress(): Long
+    private var importing = false
     private lateinit var editor: CodeEditor
     private lateinit var output: TextView
     private lateinit var titleView: TextView
@@ -136,6 +139,7 @@ class MainActivity : Activity() {
         when (val cmd = parts.first()) {
             "stop", "ls", "projects", "help" -> call(cmd)
             "save" -> save {}
+            "asset" -> save { call("asset", arg ?: "stats") }
             "design" -> save { openDesigner() }
             "visual" -> if (!arg.isNullOrBlank()) save {
                 call("visual", p = arg, f = "main.rhai") {
@@ -196,6 +200,13 @@ class MainActivity : Activity() {
         action("Проекты") { call("projects") { list ->
             ask("Открыть или создать\n$list", project) { terminal("project $it") }
         } }
+        action("Ресурсы") { save { browser() } }
+        action("Импорт файла") { if (!importing) save {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                type = "*/*"
+                addCategory(Intent.CATEGORY_OPENABLE)
+            }, 4)
+        } }
         action("Файлы") { call("ls") { list ->
             ask("Открыть по пути\n$list", file) { terminal("open $it") }
         } }
@@ -243,6 +254,39 @@ class MainActivity : Activity() {
         val uri = intent?.data ?: return
         if (result != RESULT_OK) return
         val base = File(filesDir, "projects")
+        if (code == 4) {
+            val name = runCatching {
+                val key = android.provider.OpenableColumns.DISPLAY_NAME
+                contentResolver.query(uri, arrayOf(key), null, null, null)?.use {
+                    if (it.moveToFirst()) it.getString(0)?.substringAfterLast('/') else null
+                }
+            }.getOrNull() ?: "document.bin"
+            ask("Путь в проекте $project", "assets/$name") { path ->
+                val input = JSONArray(listOf(base.absolutePath, project, path.trim())).toString()
+                val progress = object : Runnable {
+                    override fun run() {
+                        if (!importing || isDestroyed) return
+                        output.text = "Импортировано ${importProgress()} байт • Стоп для отмены"
+                        output.postDelayed(this, 250)
+                    }
+                }
+                importing = true
+                output.text = "Открываю документ…"
+                output.postDelayed(progress, 250)
+                worker.execute {
+                    val result = runCatching {
+                        contentResolver.openFileDescriptor(uri, "r")?.use {
+                            importResource(input, it.fd)
+                        } ?: error("Провайдер не открыл файл")
+                    }
+                    runOnUiThread {
+                        importing = false
+                        output.removeCallbacks(progress)
+                        if (!isDestroyed) output.text = result.getOrElse { it.message ?: "Ошибка импорта" }
+                    }
+                }
+            }
+        }
         if (code == 2) {
             val root = File(base, project)
             worker.execute {
@@ -272,6 +316,106 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread { if (!isDestroyed) value.fold(::checkPatch) { output.text = it.message } }
             }
+        }
+    }
+
+    private fun browser(dir: String = "") {
+        val owner = project
+        call("asset", "ls $dir") { json ->
+            if (owner != project) return@call
+            val rows = JSONArray(json)
+            val labels = Array(rows.length()) { i ->
+                val row = rows.getJSONArray(i)
+                if (row.getBoolean(0)) "${row.getString(1)}   ·   ${row.getLong(2)} Б"
+                else "▸  ${row.getString(1)}/"
+            }
+            val dialog = AlertDialog.Builder(this).setTitle("$project / $dir")
+                .setItems(labels) { _, i ->
+                    val row = rows.getJSONArray(i)
+                    val path = if (dir.isEmpty()) row.getString(1) else "$dir/${row.getString(1)}"
+                    if (row.getBoolean(0)) fileActions(path, row.getLong(2)) else browser(path)
+                }.setPositiveButton("Кеш") { _, _ -> cacheDialog() }
+                .setNegativeButton("Закрыть", null)
+            if (dir.isNotEmpty()) dialog.setNeutralButton("Вверх") { _, _ ->
+                browser(dir.substringBeforeLast('/', ""))
+            }
+            dialog.show()
+        }
+    }
+
+    private fun cacheDialog() {
+        call("asset", "stats") { json ->
+            val s = JSONObject(json)
+            val text = "Данные   ${s.getLong("bytes")} / ${s.getLong("budget")} Б" +
+                "\nФайлов   ${s.getInt("entries")}\nПопаданий   ${s.getLong("hits")}" +
+                "\nПромахов   ${s.getLong("misses")}\nОбъединено   ${s.getLong("merged")}" +
+                "\nВытеснено   ${s.getLong("evictions")}\nВ очереди   ${s.getJSONArray("pending").length()}" +
+                if (s.isNull("lastError")) "" else "\n${s.getString("lastError")}"
+            AlertDialog.Builder(this).setTitle("Кеш проекта").setMessage(text)
+                .setPositiveButton("Обновить") { _, _ -> cacheDialog() }
+                .setNeutralButton("Лимит") { _, _ ->
+                    ask("МиБ • 0 отключает кеш", (s.getLong("budget") / 1048576).toString()) {
+                        call("asset", "limit $it") { cacheDialog() }
+                    }
+                }.setNegativeButton("Очистить") { _, _ ->
+                    call("asset", "clear") { cacheDialog() }
+                }.show()
+        }
+    }
+
+    private fun fileActions(path: String, size: Long) {
+        val labels = arrayOf("Просмотр байтов", "Открыть текст", "SHA-256",
+            "Предзагрузить", "Освободить или отменить", "Назад")
+        AlertDialog.Builder(this).setTitle("$path · $size Б").setItems(labels) { _, i ->
+            when (i) {
+                0 -> hexPage(path, size, 0)
+                1 -> {
+                    if (size > 4L * 1024 * 1024) {
+                        AlertDialog.Builder(this).setMessage("Редактор загрузит весь файл в память.")
+                            .setPositiveButton("Открыть") { _, _ -> terminal("open $path") }
+                            .setNegativeButton("По частям") { _, _ -> hexPage(path, size, 0) }.show()
+                    } else terminal("open $path")
+                }
+                2 -> { output.text = "Вычисляю SHA-256…"; call("asset", "sha256 $path") }
+                3 -> call("asset", "preload 0 $path") { cacheDialog() }
+                4 -> call("asset", "release $path") { cacheDialog() }
+                5 -> browser(path.substringBeforeLast('/', ""))
+            }
+        }.show()
+    }
+
+    private fun hexPage(path: String, size: Long, offset: Long) {
+        call("asset", "read $offset 512 $path") { hex ->
+            val body = TextView(this).apply {
+                text = hex.ifEmpty { "Пустой файл" }
+                typeface = Typeface.MONOSPACE
+                textSize = 12f
+                setTextIsSelectable(true)
+            }
+            val horizontal = HorizontalScrollView(this).apply { addView(body) }
+            val d = AlertDialog.Builder(this).setTitle("$offset / $size Б")
+                .setView(ScrollView(this).apply { addView(horizontal) })
+                .setNeutralButton("Перейти") { _, _ ->
+                    ask("Смещение в байтах", offset.toString()) { value ->
+                        val pos = value.toLongOrNull()
+                        if (pos != null && pos >= 0 && pos < size) hexPage(path, size, pos)
+                        else output.text = "Смещение за пределами файла"
+                    }
+                }
+            if (offset > 0) d.setNegativeButton("Назад") { _, _ ->
+                hexPage(path, size, (offset - 512).coerceAtLeast(0))
+            }
+            if (size - offset > 512) d.setPositiveButton("Далее") { _, _ ->
+                hexPage(path, size, offset + 512)
+            }
+            d.show()
+        }
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            worker.execute { request("""["","","memory.trim","",""]""") }
         }
     }
 

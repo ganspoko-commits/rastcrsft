@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "id": "palette",
+  "name": "Палитра",
+  "runtime": "rhai",
+  "entry": "main.rhai"
+}

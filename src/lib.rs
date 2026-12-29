@@ -40,7 +40,7 @@ fn run(src: &str) -> Result<String> {
         }
     });
     let w = world.clone();
-    engine.register_fn("spawn", move |x: f64, v: f64| {
+    engine.register_fn("create_body", move |x: f64, v: f64| {
         w.lock().unwrap().spawn(Body { x, v }).id().to_bits() as i64
     });
     let w = world.clone();
@@ -89,7 +89,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
         )?;
         patch::write(
             &tmp.path().join("main.rhai"),
-            "let id = spawn(0.0, 3.0);\nstep(2.0);\nprint(position(id));\n",
+            "let id = create_body(0.0, 3.0);\nstep(2.0);\nprint(position(id));\n",
         )?;
         fs::rename(tmp.path(), &root)?;
     }
@@ -164,12 +164,12 @@ mod tests {
         let d = tempfile::tempdir()?;
         let call = |cmd: &str, s: &str| execute(d.path(), "Тест", cmd, "main.rhai", s);
         let source = call("init", "")?;
-        assert_eq!(call("run", "")?, "6\n");
+        assert_eq!(call("run", "")?, "6.0\n");
         let group = r#"{"files":[{"file":"main.rhai","edits":[{"old":"3.0","new":"4.0"}]},{"file":"data/a","create":"текст"}]}"#;
         assert!(call("apply", group).is_err());
         call("preview", group)?;
         call("apply", group)?;
-        assert_eq!(call("run", "")?, "8\n");
+        assert_eq!(call("run", "")?, "8.0\n");
         assert!(call("preview", group).is_err());
         call("undo", "")?;
         assert!(!d.path().join("Тест/data/a").exists());

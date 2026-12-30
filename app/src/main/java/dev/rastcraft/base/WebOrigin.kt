@@ -4,9 +4,9 @@ import java.net.URI
 import java.net.URLConnection
 import java.util.UUID
 
-/** An ephemeral origin keeps projects and successive runs separate. */
-internal class WebOrigin {
-    private val host = "${UUID.randomUUID()}.invalid"
+/** Isolate project requests. Tests and anonymous previews get an ephemeral origin. */
+internal class WebOrigin(key:String=UUID.randomUUID().toString(), workers:Boolean=false) {
+    private val host = "p-${key.take(60)}.invalid"
 
     fun url(path: String): String = URI("https", host, "/$path", null).toASCIIString()
 
@@ -43,7 +43,7 @@ internal class WebOrigin {
         "Referrer-Policy" to "no-referrer",
         "Content-Security-Policy" to ("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; " +
             "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; " +
-            "font-src 'self' data:; connect-src 'self'; worker-src 'none'; frame-src 'none'; " +
+            "font-src 'self' data:; connect-src 'self'; worker-src ${if(workers) "'self'" else "'none'"}; frame-src 'none'; " +
             "object-src 'none'; base-uri 'self'; form-action 'none'")
     )
 }

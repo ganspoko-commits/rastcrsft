@@ -12,12 +12,13 @@ internal class WebPreview(
     private val activity: Activity,
     private val project: String,
     private val entry: String,
+    private val modules: Set<String>,
     private val saveFile: (String) -> Unit,
     private val finished: (String) -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private external fun openResource(base: String, project: String, path: String): Int
     private val root = activity.filesDir.absolutePath + "/projects"
-    private val origin = WebOrigin()
+    private val origin = WebOrigin(LibrarySet.slot(project), modules.isNotEmpty())
     private val page = WebView(activity)
     private val console = StringBuilder()
     private val status = TextView(activity)
@@ -43,6 +44,13 @@ internal class WebPreview(
             reason, origin.headers, reason.byteInputStream())
         if (closed || request.method != "GET") return fail(403, "Forbidden")
         val path = origin.path(request.url.toString()) ?: return fail(403, "Forbidden")
+        if (path.substringBefore('/')=="__modules") {
+            if (path !in modules) return fail(403,"Forbidden")
+            return try {
+                val stream=activity.assets.open("packages/"+path.removePrefix("__modules/"))
+                WebResourceResponse("text/javascript","UTF-8",200,"OK",origin.headers,stream)
+            } catch (_:java.io.IOException) { fail(404,"Not Found") }
+        }
         val fd = openResource(root, project, path)
         if (fd < 0) {
             activity.runOnUiThread { report("404 • $path") }

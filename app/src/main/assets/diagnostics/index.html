@@ -1,0 +1,6 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#102338;color:#dfefff;font:18px system-ui;padding:20px}p{padding:10px;background:#19344d;border-radius:10px}</style>
+<h2>BASE · Web / WASM</h2><script type="module">
+import {diagnose} from './diagnostics.mjs';
+function row({name,ok,info}) {const p=document.createElement('p');p.textContent=(ok?'✓ ':'✗ ')+name+' '+info;document.body.appendChild(p);console.log(p.textContent)}
+diagnose(row).catch(e=>row({name:'Диагностика',info:String(e)}))
+</script>

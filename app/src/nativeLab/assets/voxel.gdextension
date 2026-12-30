@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "voxel_library_init"
+compatibility_minimum = "4.4.1"
+[libraries]
+android.arm64 = "res://libvoxel.so"
+linux.x86_64 = "res://libvoxel.so"

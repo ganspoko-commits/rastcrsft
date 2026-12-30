@@ -18,9 +18,31 @@ jobs:
       - run: rustup toolchain install 1.89.0 --profile minimal --target aarch64-linux-android && rustup override set 1.89.0
       - run: cargo test --locked
       - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash native.sh
-      - run: gradle :app:testDebugUnitTest :app:assembleDebug
-      - run: unzip -l app/build/outputs/apk/debug/app-debug.apk | grep lib/arm64-v8a/libbase_core.so
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: |
+          cd tools/web
+          npm ci --ignore-scripts --no-audit --no-fund
+          TZ=UTC node build.mjs
+          cmp catalog.json dist/catalog.json
+      - run: |
+          curl -fL --retry 3 https://github.com/Zylann/godot_voxel/releases/download/v1.7x/GodotVoxelExtension.zip -o "$RUNNER_TEMP/voxel.zip"
+          python3 tools/prepare.py "$RUNNER_TEMP/voxel.zip"
+      - run: gradle :app:testLiteDebugUnitTest :app:testNativeLabDebugUnitTest :app:assembleLiteDebug :app:assembleNativeLabDebug :app:assembleNativeLabRelease
+      - run: |
+          for apk in app/build/outputs/apk/nativeLab/{debug,release}/*.apk; do
+            unzip -Z1 "$apk" > "$RUNNER_TEMP/assets"
+            for lib in base_core godot_android voxel; do
+              grep -Fx "lib/arm64-v8a/lib$lib.so" "$RUNNER_TEMP/assets"
+            done
+            grep -Fx assets/.godot/extension_list.cfg "$RUNNER_TEMP/assets"
+          done
       - uses: actions/upload-artifact@v4
         with:
-          name: BASE-arm64
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: BASE-NativeLab-arm64
+          path: app/build/outputs/apk/nativeLab/debug/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BASE-Lite-arm64
+          path: app/build/outputs/apk/lite/debug/*.apk

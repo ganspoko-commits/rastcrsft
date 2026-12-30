@@ -1,10 +1,11 @@
-# BASE • Native Rust Platform 0.19
+# BASE • Native Rust Platform 0.20
 
+В 0.20 доступны две сборки с общим идентификатором приложения. Для Godot установите NativeLab. См. [отчёт и ограничения](REPORT-0.20.md), [API](BASE-AI.md), [лицензии](THIRD_PARTY_NOTICES.md). Для сборки также нужны Node.js 24 и Python 3.
 Экспериментальная автономная IDE для Android ARM64, API 28+. Новый код написан отдельно от Base 2.2. Старый APK и его ресурсы в проект не входят.
 
 ## Первая проверка на планшете
 
-1. Установите debug APK из артефакта BASE-arm64 успешной сборки [Actions](https://github.com/ganspoko-commits/rastcrsft/actions). Установка обновления требует той же подписи. Перед переустановкой сохраните проекты в ZIP.
+1. Установите debug APK из артефакта BASE-NativeLab-arm64 или BASE-Lite-arm64 успешной сборки [Actions](https://github.com/ganspoko-commits/rastcrsft/actions). Установка обновления требует той же подписи. Перед переустановкой сохраните проекты в ZIP.
 2. При первом запуске открывается Studio/main.rhai. Нажмите «▶ Проект». Ожидается 6.0.
 3. Откройте «Правки JSON», вставьте пример из [BASE-AI.md](BASE-AI.md), проверьте тексты, подтвердите. Повторный запуск должен показать 8.0. «Откат» возвращает прежнюю версию.
 4. Экспортируйте ZIP через системный диалог, затем импортируйте под свободным именем. В корне архива нужны base.json и файл entry. Поддерживаются файлы без скрытых сегментов пути. История и пустые каталоги в ZIP не входят.
@@ -56,10 +57,13 @@ rustup toolchain install 1.89.0 --profile minimal --target aarch64-linux-android
 rustup override set 1.89.0
 cargo test --locked
 bash native.sh
-gradle :app:testDebugUnitTest :app:assembleDebug
+(cd tools/web && npm ci --ignore-scripts && TZ=UTC node build.mjs && cmp catalog.json dist/catalog.json)
+curl -fL https://github.com/Zylann/godot_voxel/releases/download/v1.7x/GodotVoxelExtension.zip -o /tmp/voxel.zip
+python3 tools/prepare.py /tmp/voxel.zip
+gradle :app:testLiteDebugUnitTest :app:testNativeLabDebugUnitTest :app:assembleLiteDebug :app:assembleNativeLabDebug
 ```
 
-APK находится в app/build/outputs/apk/debug. CI использует оптимизированное ядро и отладочную подпись приложения. Ключи выпуска отсутствуют. Это сборка самой BASE.
+APK находится в app/build/outputs/apk/{lite,nativeLab}/debug. CI использует оптимизированное ядро и отладочную подпись приложения. Ключи выпуска отсутствуют. Это сборка самой BASE.
 
 ## Границы подсистем и состояние
 
@@ -149,7 +153,7 @@ python3 -B tests/git_jni.py
 
 ```sh
 python3 -B tests/editor_jni.py
-gradle :app:testDebugUnitTest
+gradle :app:testLiteDebugUnitTest :app:testNativeLabDebugUnitTest
 ```
 
 ## Веб-проекты 0.11

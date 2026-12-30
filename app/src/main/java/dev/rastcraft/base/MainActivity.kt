@@ -58,6 +58,8 @@ class MainActivity : Activity() {
         val launch = launchId
         val job = Runnable {
             var webEntry: String? = null
+            var webModules=emptySet<String>()
+            var godotConfig:String?=null
             var syncWarning: String? = null
             val result = runCatching {
                 if (cmd == "stop") python?.stop()
@@ -70,6 +72,17 @@ class MainActivity : Activity() {
                         syncWarning = "Рабочая копия • ${e.message}"
                     }
                 }
+                if (cmd=="run") {
+                    val base=File(filesDir,"projects")
+                    val manifest=JSONObject(ProjectIO.source(base,p,"base.json").readText())
+                    if(manifest.optString("runtime")=="godot") {
+                        check(BuildConfig.FLAVOR=="nativeLab") { "Нужна другая сборка BASE · Native Lab" }
+                        val config=ProjectIO.source(base,p,RuntimeSpec.entry(manifest))
+                        require(config.length()<=4096)
+                        godotConfig=RuntimeSpec.config(config.readText()).toString()
+                        return@runCatching "Godot 4 · запуск"
+                    }
+                }
                 val response = JSONObject(request(input))
                 if (!response.has("error") && (cmd in listOf("apply","undo","editor.copy") ||
                     (cmd == "terminal" && data.startsWith("git ")))) {
@@ -77,6 +90,7 @@ class MainActivity : Activity() {
                         .onFailure { syncWarning = "Записано локально • ${it.message}" }
                 }
                 if (response.has("web")) {
+                    webModules=LibrarySet.read(this,p)
                     webEntry = response.getString("web")
                     ""
                 } else if (response.has("python")) {
@@ -99,10 +113,16 @@ class MainActivity : Activity() {
                         editor.isEditable = true
                     }
                     val entry = webEntry
-                    if (entry != null && result.isSuccess) {
+                    if (godotConfig!=null && result.isSuccess) {
+                        if (launch==launchId && p==project && !isFinishing) {
+                            output.text="Godot 4 · запуск Volume Lab"
+                            startActivityForResult(Intent().setClassName(this,"dev.rastcraft.base.GameActivity")
+                                .putExtra("world",godotConfig).putExtra("slot",LibrarySet.slot(p)), 87)
+                        }
+                    } else if (entry != null && result.isSuccess) {
                         if (launch == launchId && project == p && !isFinishing && webPreview == null) {
                             runCatching {
-                                webPreview = WebPreview(this, p, entry, { storage.saveAs(p, it) }) { log ->
+                                webPreview = WebPreview(this, p, entry, webModules, { storage.saveAs(p, it) }) { log ->
                                     webPreview = null
                                     if (!isDestroyed) output.text = log
                                 }.also { it.show() }
@@ -156,7 +176,7 @@ class MainActivity : Activity() {
         }
         if (init && f.isEmpty()) {
             call("init", p = p, f = "base.json") {
-                val entry = runCatching { JSONObject(it).getString("entry") }.getOrDefault("base.json")
+                val entry = runCatching { RuntimeSpec.entry(JSONObject(it)) }.getOrDefault("base.json")
                 val last = prefs.getString("active:$p", null)
                 load(p, last ?: entry)
             }
@@ -573,7 +593,7 @@ class MainActivity : Activity() {
             ask("Открыть или создать\n$list", project) { terminal("project $it") }
         } }
         action("Git") { gitMenu() }
-        action("Модули") { modules() }
+        action("Модули") { save { libraries() } }
         action("Ресурсы") { save { browser() } }
         action("Импорт файла") { if (!importing) save {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -661,6 +681,10 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(code: Int, result: Int, intent: Intent?) {
         super.onActivityResult(code, result, intent)
+        if (code==87) {
+            output.text=if(result==RESULT_OK) "Godot · завершено" else "Процесс игры завершён без подтверждения"
+            return
+        }
         if (storage.result(code, result, intent, project)) return
         if (code == 65) {
             webPreview?.chosen(if (result == RESULT_OK) intent?.data else null)
@@ -764,6 +788,70 @@ class MainActivity : Activity() {
                 runOnUiThread { if (!isDestroyed) value.fold(::checkPatch) { output.text = it.message } }
             }
         }
+    }
+
+    private fun createSample(source:String) {
+        ask("Имя нового проекта", if (source=="volume_lab") "VolumeLab" else "WebCheck") { raw ->
+            val owner=raw.trim()
+            worker.execute {
+                val result=runCatching {
+                    Archives.importFolder(File(filesDir,"projects"),owner) { dir ->
+                        for (name in assets.list(source).orEmpty()) {
+                            assets.open("$source/$name").use { input ->
+                                File(dir,name).outputStream().use { input.copyTo(it) }
+                            }
+                        }
+                        if (source=="diagnostics") File(dir,"base.modules.lock.json")
+                            .writeText(LibrarySet.lock(LibrarySet.catalog(this)))
+                    }
+                }
+                runOnUiThread { if(!isDestroyed) result.fold({ path -> save { load(owner,path) } },{output.text=it.message}) }
+            }
+        }
+    }
+
+    private fun libraries() {
+        val lab=BuildConfig.FLAVOR=="nativeLab"
+        val options=arrayOf("Создать Volume Lab (Godot 4)","Подключить веб-библиотеки…",
+            "Создать диагностику Web / WASM","Командные модули WASM","Лицензии")
+        AlertDialog.Builder(this).setTitle(if(lab) "Native Lab · ARM64 · Godot 4.7" else "BASE Lite · ARM64")
+            .setItems(options) { _,i -> when(i) {
+                0 -> if(lab) createSample("volume_lab") else output.text="Нужна сборка BASE Native Lab"
+                1 -> call("open",f="base.json") { manifest ->
+                    if (JSONObject(manifest).optString("runtime") !in listOf("web","html","browser")) {
+                        output.text="Откройте веб-проект для подключения JS/WASM"
+                        return@call
+                    }
+                    val items=LibrarySet.catalog(this)
+                    val selected=BooleanArray(items.size){true}
+                    val labels=items.map{"${it.getString("id")} · ${it.getString("version")}"}.toTypedArray()
+                    AlertDialog.Builder(this).setTitle("Встроенные пакеты · $project")
+                        .setMultiChoiceItems(labels,selected){_,j,on->selected[j]=on}
+                        .setPositiveButton("Проверить правку"){_,_->
+                            val name="base.modules.lock.json"
+                            val text=LibrarySet.lock(items.filterIndexed{j,_->selected[j]})
+                            val patch=JSONObject().put("file",name)
+                            if (File(filesDir,"projects/$project/$name").exists()) call("open",f=name) { old ->
+                                if (old==text) output.text="Эти версии уже подключены"
+                                else checkPatch(patch.put("edits",JSONArray().put(JSONObject().put("old",old).put("new",text))).toString())
+                            } else checkPatch(patch.put("create",text).toString())
+                        }.setNegativeButton("Отмена",null).show()
+                }
+                2 -> createSample("diagnostics")
+                3 -> modules()
+                4 -> {
+                    val paths=mutableListOf("Godot-LICENSE.txt","Godot-COPYRIGHT.txt","Voxel-LICENSE.txt")
+                    LibrarySet.catalog(this).forEach {
+                        val dir="packages/${it.getString("id")}/${it.getString("version")}/licenses"
+                        assets.list(dir).orEmpty().forEach { n -> paths.add("$dir/$n") }
+                    }
+                    AlertDialog.Builder(this).setTitle("Лицензии библиотек")
+                        .setItems(paths.map{it.substringAfterLast('/')}.toTypedArray()) { _,j ->
+                            AlertDialog.Builder(this).setMessage(assets.open(paths[j]).bufferedReader().use{it.readText()})
+                                .setPositiveButton("OK",null).show()
+                        }.show()
+                }
+            } }.show()
     }
 
     private fun modules() {

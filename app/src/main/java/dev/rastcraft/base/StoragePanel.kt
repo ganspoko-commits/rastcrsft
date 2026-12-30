@@ -248,9 +248,35 @@ internal class StoragePanel(
         }) { report("Связь отключена. Файлы сохранены в обеих папках.") }
     }
 
+    private fun world(owner:String):WorldSave {
+        val m=JSONObject(ProjectIO.source(base,owner,"base.json").readText())
+        require(m.getString("runtime")=="godot")
+        val cfg=RuntimeSpec.config(ProjectIO.source(base,owner,RuntimeSpec.entry(m)).readText())
+        return WorldSave(host.filesDir,LibrarySet.slot(owner),cfg.getInt("seed"))
+    }
+    private var importWorld:String?=null
     fun menu(owner: String, path: String) {
         val tree = folder
         val items = mutableListOf<Pair<String, () -> Unit>>()
+        if (runCatching { JSONObject(ProjectIO.source(base,owner,"base.json").readText()).optString("runtime")=="godot" }.getOrDefault(false)) {
+            items += "Экспорт мира Volume Lab…" to {
+                chooseFile("$owner.bvl") { uri ->
+                    task("Экспорт мира", {
+                        val bytes=world(owner).export()
+                        resolver.output(uri).use { it.write(bytes) }
+                    }) { report("Снимок экспортирован") }
+                }
+            }
+            items += "Восстановить мир Volume Lab…" to {
+                AlertDialog.Builder(host).setTitle("Восстановить мир для текущего seed?")
+                    .setMessage("Текущее поколение останется резервным до следующего сохранения.")
+                    .setPositiveButton("Выбрать снимок") { _,_ ->
+                        importWorld=owner
+                        launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {type="*/*";addCategory(Intent.CATEGORY_OPENABLE)},67)
+                    }.setNegativeButton("Отмена",null).show()
+                Unit
+            }
+        }
         items += "Открыть проект из папки Android…" to {
             AlertDialog.Builder(host).setTitle("Связать проект с папкой")
                 .setMessage("Выберите отдельную папку с base.json или index.html. BASE создаст одну рабочую копию на диске и будет синхронизировать обычные файлы в обе стороны. Новые файлы тоже передаются. Не помещайте в проект секреты.")
@@ -308,7 +334,7 @@ internal class StoragePanel(
     }
 
     fun result(code: Int, result: Int, intent: Intent?, owner: String): Boolean {
-        if (code == 65 || code !in 61..66) return false
+        if (code == 65 || code !in 61..67) return false
         val save = destination
         destination = null
         val uri = intent?.data
@@ -327,6 +353,14 @@ internal class StoragePanel(
                     else report("Доступ к папке сохранён. Выберите «Сохранить проект папкой».")
                 }) { report("Нет постоянного доступа. Выберите другую папку в Документах.") }
             }
+            67 -> {
+                if(importWorld!=owner) { report("Повторите выбор снимка");return true }
+                importWorld=null
+                task("Восстановление", {
+                    val store=world(owner)
+                    store.restore(resolver.openInputStream(uri) ?: error("Нет доступа к снимку"))
+                }) {report("Снимок восстановлен. Запустите проект.")}
+            }
             66 -> {
                 val existing = linkedOwner(uri)
                 if (existing != null) {
@@ -334,7 +368,7 @@ internal class StoragePanel(
                         require((intent.flags and access) == access) { "Нужны чтение и запись" }
                         resolver.takePersistableUriPermission(uri, access)
                         sync(existing, job = job)
-                        Archives.safe(JSONObject(File(File(base, existing), "base.json").readText()).getString("entry"))
+                        RuntimeSpec.entry(JSONObject(File(File(base, existing), "base.json").readText()))
                     }) { imported(existing, it) }
                 }
                 else {

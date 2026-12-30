@@ -79,7 +79,8 @@ internal object Archives {
                     .put("runtime", "web").put("entry", "index.html").toString(2))
             }
             val manifest = JSONObject(config.readText())
-            val entry = safe(manifest.getString("entry"))
+            val entry = RuntimeSpec.entry(manifest)
+            if (manifest.optString("runtime")=="godot") RuntimeSpec.config(File(tmp, entry).readText())
             require(File(tmp, entry).isFile) { "Нет точки входа" }
             Files.move(tmp.toPath(), project.toPath())
             return entry

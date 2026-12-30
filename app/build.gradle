@@ -10,10 +10,18 @@ android {
         applicationId 'dev.rastcraft.base'
         minSdk 28
         targetSdk 35
-        versionCode 19
-        versionName '0.19.0'
+        versionCode 20
+        versionName '0.20.0'
         ndk { abiFilters 'arm64-v8a' }
     }
+    packaging { jniLibs { excludes += ['**/x86/**','**/x86_64/**','**/armeabi-v7a/**'] } }
+    flavorDimensions += 'engine'
+    productFlavors {
+        lite { dimension 'engine' }
+        nativeLab { dimension 'engine' }
+    }
+    buildFeatures { buildConfig true }
+    androidResources { ignoreAssetsPattern '!.svn:!.git:!CVS:!thumbs.db:!picasa.ini:!*~' }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
@@ -21,6 +29,8 @@ android {
     kotlinOptions { jvmTarget = '17' }
 }
 dependencies {
+    nativeLabImplementation 'org.godotengine:godot:4.7.0.stable'
+    nativeLabImplementation 'androidx.fragment:fragment:1.8.6'
     implementation "androidx.core:core:1.15.0"
     testImplementation "junit:junit:4.13.2"
     testImplementation "org.json:json:20250107"

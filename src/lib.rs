@@ -5,6 +5,7 @@ mod gpu;
 mod javascript;
 mod patch;
 mod physics;
+mod python;
 mod registry;
 mod scene;
 mod wasm;
@@ -67,20 +68,31 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
         STOP.store(true, Ordering::Relaxed);
         return Ok("Запрошена остановка".into());
     }
+    match cmd {
+        "python.end" => return python::finish(data == "commit"),
+        "python.api" => return python::command(data),
+        _ => (),
+    }
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!project.contains('/'), "Имя проекта");
     let root = patch::path(base, project)?;
-    if matches!(cmd, "visual" | "js") {
+    if matches!(cmd, "visual" | "js" | "py") {
         ensure!(
             !root.try_exists()?,
             "Проект уже существует. Откройте его через «Проекты»"
         )
     }
-    if matches!(cmd, "init" | "visual" | "js") && !root.exists() {
+    if matches!(cmd, "init" | "visual" | "js" | "py") && !root.exists() {
         fs::create_dir_all(base)?;
         let tmp = tempfile::tempdir_in(base)?;
         let js = cmd == "js";
-        let (entry, runtime, source) = if js {
+        let (entry, runtime, source) = if cmd == "py" {
+            (
+                "main.py",
+                "python",
+                include_str!("../examples/python/main.py"),
+            )
+        } else if js {
             (
                 "main.js",
                 "javascript",
@@ -122,7 +134,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     patch::recover(&root)?;
     let read = |s: &str| -> Result<String> { Ok(fs::read_to_string(patch::path(&root, s)?)?) };
     match cmd {
-        "init" | "js" | "open" | "visual" => read(file),
+        "init" | "js" | "py" | "open" | "visual" => read(file),
         cmd if cmd.starts_with("edit.") => design::action(&root, cmd, data),
         "save" => {
             patch::write(&patch::path(&root, file)?, data)?;
@@ -157,9 +169,10 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             } else {
                 let runtime = match Path::new(file).extension().and_then(|s| s.to_str()) {
                     Some("wat" | "wasm") => "wasm",
+                    Some("py") => "python",
                     Some("js") => "javascript",
                     Some("rhai") => "rhai",
-                    _ => anyhow::bail!("Нужен файл .js, .rhai, .wat или .wasm"),
+                    _ => anyhow::bail!("Нужен файл .py, .js, .rhai, .wat или .wasm"),
                 };
                 json!({"runtime":runtime,"entry":file})
             };
@@ -168,6 +181,13 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
                 .ok_or_else(|| anyhow::anyhow!("Нет entry"))?;
             let initial = design::load(&root, &manifest)?;
             match manifest["runtime"].as_str() {
+                Some("python" | "py") => python::begin(
+                    initial,
+                    assets::project(&root),
+                    entry,
+                    read(entry)?,
+                    &manifest["args"],
+                ),
                 Some("rhai") => run(&read(entry)?, initial, assets::project(&root), base),
                 Some("javascript" | "js") => javascript::run(
                     &read(entry)?,
@@ -186,7 +206,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
                         .unwrap_or_default();
                     wasm::project(&code, initial, export, &args)
                 }
-                _ => anyhow::bail!("Доступны JavaScript, Rhai и Wasm"),
+                _ => anyhow::bail!("Доступны Python, JavaScript, Rhai и Wasm"),
             }
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),
@@ -199,14 +219,21 @@ pub extern "system" fn Java_dev_rastcraft_base_MainActivity_request(
     _this: JObject,
     input: JString,
 ) -> jstring {
-    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<String> {
-        let raw: String = env.get_string(&input)?.into();
-        let [base, project, cmd, file, data]: [String; 5] = serde_json::from_str(&raw)?;
-        execute(Path::new(&base), &project, &cmd, &file, &data)
-    }))
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(
+        || -> Result<serde_json::Value> {
+            let raw: String = env.get_string(&input)?.into();
+            let [base, project, cmd, file, data]: [String; 5] = serde_json::from_str(&raw)?;
+            let value = execute(Path::new(&base), &project, &cmd, &file, &data)?;
+            if matches!(cmd.as_str(), "run" | "current") && python::pending() {
+                Ok(json!({"python":value}))
+            } else {
+                Ok(json!({"ok":value}))
+            }
+        },
+    ))
     .unwrap_or_else(|_| Err(anyhow::anyhow!("Ошибка ядра")));
     let response = match result {
-        Ok(s) => json!({"ok":s}),
+        Ok(s) => s,
         Err(e) => json!({"error":e.to_string()}),
     };
     env.new_string(response.to_string())

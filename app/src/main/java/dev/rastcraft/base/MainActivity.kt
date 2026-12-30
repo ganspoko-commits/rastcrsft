@@ -22,6 +22,7 @@ class MainActivity : Activity() {
     private external fun request(input: String): String
     private external fun importResource(input: String, fd: Int): String
     private external fun importProgress(): Long
+    @Volatile private var python: PythonBridge? = null
     private var importing = false
     private lateinit var editor: CodeEditor
     private lateinit var output: TextView
@@ -43,7 +44,22 @@ class MainActivity : Activity() {
         }
         val input = JSONArray(listOf(filesDir.absolutePath + "/projects", p, cmd, f, data)).toString()
         val job = Runnable {
-            val result = runCatching { JSONObject(request(input)).getStringOrThrow() }
+            val result = runCatching {
+                if (cmd == "stop") python?.stop()
+                val response = JSONObject(request(input))
+                if (response.has("python")) {
+                    val bridge = PythonBridge(this) { sceneRequest(p, "python.api", it) }
+                    python = bridge
+                    try {
+                        val log = bridge.execute(response.getString("python"))
+                        sceneRequest(p, "python.end", "commit")
+                        log
+                    } finally {
+                        python = null
+                        sceneRequest(p, "python.end", "discard")
+                    }
+                } else response.getStringOrThrow()
+            }
             runOnUiThread {
                 if (!isDestroyed) {
                     if (cmd in listOf("apply", "undo", "open", "init")) {
@@ -146,6 +162,9 @@ class MainActivity : Activity() {
             "save" -> save {}
             "asset" -> save { call("asset", arg ?: "stats") }
             "design" -> save { openDesigner() }
+            "py" -> if (!arg.isNullOrBlank()) save {
+                call("py", p = arg, f = "main.py") { load(arg, "main.py") }
+            }
             "js" -> if (!arg.isNullOrBlank()) save {
                 call("js", p = arg, f = "main.js") { load(arg, "main.js") }
             }
@@ -203,6 +222,7 @@ class MainActivity : Activity() {
         action("Сцена 2D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
         action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
+        action("+ Python") { ask("Новый проект Python") { terminal("py ${it.trim()}") } }
         action("+ JavaScript") { ask("Новый проект JavaScript") { terminal("js ${it.trim()}") } }
         action("Стоп") { terminal("stop") }
         action("Сохранить") { terminal("save") }
@@ -497,6 +517,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        python?.stop()
         sceneDialog?.dismiss()
         editor.release()
         super.onDestroy()

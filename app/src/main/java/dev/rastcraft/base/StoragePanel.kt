@@ -28,7 +28,7 @@ internal class StoragePanel(
     private var transfer: Transfer? = null
     private val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
-    fun cancel() { transfer?.cancelled = true }
+    fun cancel() { transfer?.cancelled = true; syncing?.cancelled = true }
 
     private fun <T> task(label: String, work: (Transfer) -> T, done: (T) -> Unit) {
         if (transfer != null) { report("Дождитесь окончания передачи или нажмите «Стоп»"); return }
@@ -159,13 +159,13 @@ internal class StoragePanel(
     private fun chooseFolder(code: Int) {
         launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (code == 62 || code == 64) addFlags(access or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            if (code == 62 || code == 64 || code == 66) addFlags(access or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             folder?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }, code)
     }
 
     private fun forget() {
-        folder?.let { old -> runCatching { resolver.releasePersistableUriPermission(old, access) } }
+        folder?.takeIf { linkedOwner(it) == null }?.let { old -> runCatching { resolver.releasePersistableUriPermission(old, access) } }
         val edit = prefs.edit().remove("tree")
         prefs.all.keys.filter { it.startsWith("copy:") }.forEach { edit.remove(it) }
         edit.apply()
@@ -179,9 +179,94 @@ internal class StoragePanel(
         }) { report("Сохранено в выбранной папке Android • $it") }
     }
 
+    private companion object { val syncLock = Any() }
+    @Volatile private var syncing: Transfer? = null
+    fun linked(owner: String) = prefs.contains("link:$owner")
+    private fun linkedOwner(uri: Uri) = prefs.all.entries.firstOrNull {
+        it.key.startsWith("link:") && it.value == uri.toString()
+    }?.key?.removePrefix("link:")
+
+    private fun connect(uri: Uri, name: String, flags: Int) {
+        task("Подключение проекта", { job ->
+            synchronized(syncLock) {
+                require((flags and access) == access) { "Нужны чтение и запись" }
+                check(linkedOwner(uri) == null && !linked(name)) { "Папка или имя уже подключены" }
+                resolver.takePersistableUriPermission(uri, access)
+                try {
+                    val hashes = mutableMapOf<String, String>()
+                    val entry = Archives.importFolder(base, name) { temp ->
+                        val files = TreeStorage(resolver, uri).files(job)
+                        require(files.read("base.json")?.use { true } == true ||
+                            files.read("index.html")?.use { true } == true) {
+                            "Выберите папку с base.json или index.html"
+                        }
+                        FolderSync(temp, files, job).sync(hashes)
+                    }
+                    check(prefs.edit().putString("link:$name", uri.toString())
+                        .putString("hash:$name", JSONObject(hashes).toString()).commit())
+                    entry
+                } catch (e: Exception) {
+                    if (uri != folder && linkedOwner(uri) == null)
+                        runCatching { resolver.releasePersistableUriPermission(uri, access) }
+                    throw e
+                }
+            }
+        }) { imported(name, it) }
+    }
+
+    fun sync(owner: String, path: String? = null, pushOnly: Boolean = false,
+             job: Transfer = Transfer {}): Int = synchronized(syncLock) {
+        val uri = prefs.getString("link:$owner", null) ?: return@synchronized 0
+        val stored = prefs.getString("hash:$owner", null) ?: error("Нет истории синхронизации")
+        val json = JSONObject(stored)
+        val hashes = if (path == null) {
+            json.keys().asSequence().associateWith { json.getString(it) }.toMutableMap()
+        } else mutableMapOf<String,String>().apply {
+            if (json.has(path)) put(path, json.getString(path))
+        }
+        val files = TreeStorage(resolver, Uri.parse(uri)).files(job)
+        syncing = job
+        try {
+            FolderSync(File(base, owner), files, job).sync(hashes, path, pushOnly)
+        } finally {
+            syncing = null
+            val updated = if (path == null) JSONObject(hashes).toString()
+                else if (hashes[path] == json.opt(path)) stored
+                else { if (hashes.containsKey(path)) json.put(path, hashes[path]) else json.remove(path)
+                    json.toString() }
+            if (updated != stored) check(prefs.edit().putString("hash:$owner", updated).commit())
+        }
+    }
+
+    private fun disconnect(owner: String) {
+        task("Отключение", {
+            synchronized(syncLock) {
+                val tree = Uri.parse(prefs.getString("link:$owner", null)!!)
+                check(prefs.edit().remove("link:$owner").remove("hash:$owner").commit())
+                if (tree != folder) runCatching { resolver.releasePersistableUriPermission(tree, access) }
+            }
+        }) { report("Связь отключена. Файлы сохранены в обеих папках.") }
+    }
+
     fun menu(owner: String, path: String) {
         val tree = folder
         val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += "Открыть проект из папки Android…" to {
+            AlertDialog.Builder(host).setTitle("Связать проект с папкой")
+                .setMessage("Выберите отдельную папку с base.json или index.html. BASE создаст одну рабочую копию на диске и будет синхронизировать обычные файлы в обе стороны. Новые файлы тоже передаются. Не помещайте в проект секреты.")
+                .setPositiveButton("Выбрать папку") { _, _ -> chooseFolder(66) }
+                .setNegativeButton("Отмена", null).show()
+            Unit
+        }
+        if (linked(owner)) {
+            items += "Синхронизировать сейчас" to {
+                task("Синхронизация", { sync(owner, job = it) }) {
+                    report("Синхронизация • изменений: $it")
+                    imported(owner, path)
+                }
+            }
+            items += "Отвязать проект от папки" to { disconnect(owner) }
+        }
         items += "Сохранить файл как…" to { saveAs(owner, path) }
         items += "Поделиться файлом…" to { share(owner, path) }
         items += "Поделиться проектом ZIP…" to {
@@ -213,7 +298,9 @@ internal class StoragePanel(
         }
         items += "Импорт проекта из папки…" to { chooseFolder(63) }
         if (tree != null) items += "Отключить папку" to { forget(); report("Папка отключена") }
-        AlertDialog.Builder(host).setTitle("Хранилище • " + (tree?.let {
+        AlertDialog.Builder(host).setTitle((prefs.getString("link:$owner", null)?.let {
+            "$owner ↔ " + DocumentsContract.getTreeDocumentId(Uri.parse(it)) + "\n"
+        } ?: "") + "Экспорт • " + (tree?.let {
             DocumentsContract.getTreeDocumentId(it)
         } ?: "папка не выбрана"))
             .setItems(items.map { it.first }.toTypedArray()) { _, i -> items[i].second() }
@@ -221,7 +308,7 @@ internal class StoragePanel(
     }
 
     fun result(code: Int, result: Int, intent: Intent?, owner: String): Boolean {
-        if (code !in 61..64) return false
+        if (code == 65 || code !in 61..66) return false
         val save = destination
         destination = null
         val uri = intent?.data
@@ -239,6 +326,23 @@ internal class StoragePanel(
                     if (code == 64) export(owner, uri)
                     else report("Доступ к папке сохранён. Выберите «Сохранить проект папкой».")
                 }) { report("Нет постоянного доступа. Выберите другую папку в Документах.") }
+            }
+            66 -> {
+                val existing = linkedOwner(uri)
+                if (existing != null) {
+                    task("Повторное подключение", { job ->
+                        require((intent.flags and access) == access) { "Нужны чтение и запись" }
+                        resolver.takePersistableUriPermission(uri, access)
+                        sync(existing, job = job)
+                        Archives.safe(JSONObject(File(File(base, existing), "base.json").readText()).getString("entry"))
+                    }) { imported(existing, it) }
+                }
+                else {
+                    val proposed = DocumentsContract.getTreeDocumentId(uri)
+                        .substringAfterLast('/').substringAfterLast(':').ifBlank { "Android" }
+                    val name = if (File(base, proposed).exists()) "$proposed-Android" else proposed
+                    prompt("Имя проекта в BASE", name) { connect(uri, it, intent.flags) }
+                }
             }
             63 -> prompt("Имя новой копии проекта", "") { name ->
                 task("Импорт папки", { job ->

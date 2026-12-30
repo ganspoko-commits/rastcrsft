@@ -58,9 +58,24 @@ class MainActivity : Activity() {
         val launch = launchId
         val job = Runnable {
             var webEntry: String? = null
+            var syncWarning: String? = null
             val result = runCatching {
                 if (cmd == "stop") python?.stop()
+                if (cmd in listOf("init","open","run","current","edit.start","preview","apply","undo","ls") ||
+                    (cmd == "asset" && data.startsWith("ls "))) {
+                    try {
+                        storage.sync(p, if (cmd == "open") f else null)
+                    } catch (e: Exception) {
+                        if (cmd !in listOf("init","open","ls","asset")) throw e
+                        syncWarning = "Рабочая копия • ${e.message}"
+                    }
+                }
                 val response = JSONObject(request(input))
+                if (!response.has("error") && (cmd in listOf("apply","undo","editor.copy") ||
+                    (cmd == "terminal" && data.startsWith("git ")))) {
+                    runCatching { storage.sync(p, if (cmd == "editor.copy") f else null, true) }
+                        .onFailure { syncWarning = "Записано локально • ${it.message}" }
+                }
                 if (response.has("web")) {
                     webEntry = response.getString("web")
                     ""
@@ -93,7 +108,10 @@ class MainActivity : Activity() {
                                 }.also { it.show() }
                             }.onFailure { output.text = "WebView • ${it.message}" }
                         }
-                    } else result.fold(success) {
+                    } else result.fold({ value ->
+                        success(value)
+                        syncWarning?.let { output.text = it }
+                    }) {
                         output.text = it.message
                         if (!ready && f != "base.json") load(p, "base.json")
                         else if (cmd == "open" && p != project && f != "base.json") load(p, "base.json")
@@ -106,7 +124,11 @@ class MainActivity : Activity() {
 
     internal fun sceneRequest(owner: String, cmd: String, data: String): String {
         val input = JSONArray(listOf(filesDir.absolutePath + "/projects", owner, cmd, "", data))
-        return JSONObject(request(input.toString())).getStringOrThrow()
+        if (cmd == "run") storage.sync(owner)
+        val result = JSONObject(request(input.toString())).getStringOrThrow()
+        if (cmd in listOf("edit.move","edit.put","edit.delete","edit.undo","edit.redo") ||
+            (cmd == "edit.gravity" && data.isNotEmpty())) storage.sync(owner, pushOnly = true)
+        return result
     }
 
     private fun openDesigner() {
@@ -179,7 +201,8 @@ class MainActivity : Activity() {
     }
 
     private fun title(state: String = "") {
-        titleView.text = "  BASE   /   $project   /   $file    $state"
+        val prefix = if (storage.linked(project)) "BASE ↔" else "BASE"
+        titleView.text = "  $prefix   /   $project   /   $file    $state"
     }
 
     private fun rememberCaret() {
@@ -247,11 +270,13 @@ class MainActivity : Activity() {
         title("Сохранение…")
         worker.execute {
             val result = runCatching {
+                storage.sync(owner, path)
                 target.save(text) { payload ->
                     val input = JSONArray(listOf(filesDir.absolutePath + "/projects", owner,
                         "editor.save", path, payload))
                     JSONObject(request(input.toString())).getStringOrThrow()
                 }
+                storage.sync(owner, path, true)
             }
             runOnUiThread {
                 if (isDestroyed || target !== revision) return@runOnUiThread
@@ -302,6 +327,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         webPreview?.foreground()
+        if (ready && !changing && !conflict && storage.linked(project) &&
+            pendingWrites == 0 && sceneDialog?.isShowing != true && webPreview == null &&
+            editor.text.toString() == saved) load(project, file, true)
     }
 
     override fun onPause() {
@@ -527,7 +555,10 @@ class MainActivity : Activity() {
             })
         }
         action("▶ Проект") { terminal("run") }
-        action("Хранилище") { save { storage.menu(project, file) } }
+        action("Хранилище") {
+            if (conflict || !ready) storage.menu(project, file)
+            else save { storage.menu(project, file) }
+        }
         action("Сохранить как…") { save { storage.saveAs(project, file) } }
         action("Проверить") { checkSyntax() }
         action("Сцена 2D") { terminal("scene") }
@@ -677,7 +708,8 @@ class MainActivity : Activity() {
                 }
             }.getOrNull() ?: "document.bin"
             ask("Путь в проекте $project", "assets/$name") { path ->
-                val input = JSONArray(listOf(base.absolutePath, project, path.trim())).toString()
+                val owner = project
+                val input = JSONArray(listOf(base.absolutePath, owner, path.trim())).toString()
                 val progress = object : Runnable {
                     override fun run() {
                         if (!importing || isDestroyed) return
@@ -691,7 +723,7 @@ class MainActivity : Activity() {
                 worker.execute {
                     val result = runCatching {
                         contentResolver.openFileDescriptor(uri, "r")?.use {
-                            importResource(input, it.fd)
+                            importResource(input, it.fd).also { reply -> if (!reply.startsWith("Ошибка")) storage.sync(owner, path.trim(), true) }
                         } ?: error("Провайдер не открыл файл")
                     }
                     runOnUiThread {

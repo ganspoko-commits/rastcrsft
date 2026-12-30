@@ -160,26 +160,8 @@ internal class TreeStorage(private val resolver: ContentResolver, private val tr
                 Snapshot.Action.ADOPT -> Unit
                 Snapshot.Action.WRITE -> {
                     val original = checkNotNull(item)
-                    val token = UUID.randomUUID()
-                    val backup = "BASE-$token.bak"
-                    val stage = create(parent, "application/octet-stream", "BASE-$token.tmp")
-                    try {
-                        file.inputStream().use { input ->
-                            resolver.output(stage).use { job.copy(input, it, file.length()) }
-                        }
-                        check(remoteHash(stage, job) == local && remoteHash(original, job) == old) {
-                            "Изменения во время копирования $path"
-                        }
-                        job.checkActive()
-                    } catch (e: Exception) {
-                        runCatching { Docs.deleteDocument(resolver, stage) }
-                        throw e
-                    }
-                    val cleaned = Snapshot.replace(original, stage, file.name, backup, ::rename, {
-                        check(remoteHash(it, Transfer {}) == local)
-                    }, { remoteHash(it, Transfer {}) == old && Docs.deleteDocument(resolver, it) })
+                    publishFile(parent, original, file, old, local, job)
                     written++
-                    if (!cleaned) error("Файл сохранён. Осталась резервная копия $backup")
                 }
             }
             hashes.put(path, local)
@@ -187,5 +169,84 @@ internal class TreeStorage(private val resolver: ContentResolver, private val tr
         }
         remaining.forEach { skip(it) }
         return "$name • обновлено: $written • пропущено: $skipped$first"
+    }
+    private fun publishFile(parent: Uri, original: Uri?, file: File, old: String?, local: String, job: Transfer) {
+        val token = UUID.randomUUID()
+        val backup = "BASE-$token.bak"
+        val stage = create(parent, "application/octet-stream", "BASE-$token.tmp")
+        try {
+            file.inputStream().use { input ->
+                resolver.output(stage).use { job.copy(input, it, file.length()) }
+            }
+            check(remoteHash(stage, job) == local && children(parent, job)[file.name] == original &&
+                original?.let { remoteHash(it, job) } == old) {
+                "Изменения во время копирования ${file.name}"
+            }
+            job.checkActive()
+        } catch (e: Exception) {
+            runCatching { Docs.deleteDocument(resolver, stage) }
+            throw e
+        }
+        val verify: (Uri) -> Unit = { check(remoteHash(it, Transfer {}) == local) }
+        if (original == null) {
+            verify(rename(stage, file.name))
+        } else {
+            val cleaned = Snapshot.replace(original, stage, file.name, backup, ::rename, verify,
+                { remoteHash(it, Transfer {}) == old && Docs.deleteDocument(resolver, it) })
+            if (!cleaned) error("Файл сохранён. Осталась резервная копия $backup")
+        }
+    }
+
+    fun files(job: Transfer): FolderFiles = object : FolderFiles {
+        private val index = mutableMapOf<Uri, Map<String, Uri>>()
+        private fun list(dir: Uri) = index.getOrPut(dir) { children(dir, job) }
+        private fun directory(item: Uri) = resolver.getType(item) == Doc.MIME_TYPE_DIR
+
+        override fun paths(): Set<String> {
+            val result = mutableSetOf<String>()
+            val queue = ArrayDeque<Pair<Uri, String>>()
+            val seen = mutableSetOf<Uri>()
+            queue.add(root to "")
+            while (queue.isNotEmpty()) {
+                val (dir, prefix) = queue.removeFirst()
+                check(seen.add(dir)) { "Зацикленный каталог" }
+                for ((name, item) in list(dir)) {
+                    job.checkActive()
+                    if (name.startsWith('.') || Regex("BASE-[a-f0-9-]{36}\\.(bak|tmp)").matches(name)) continue
+                    require('/' !in name)
+                    val path = prefix + Archives.safe(name)
+                    if (directory(item)) queue.add(item to "$path/") else result.add(path)
+                }
+            }
+            return result
+        }
+
+        private fun parent(path: String, make: Boolean): Uri? {
+            var dir = root
+            for (part in Archives.safe(path).split('/').dropLast(1)) {
+                val item = list(dir)[part] ?: if (make) {
+                    val child = create(dir, Doc.MIME_TYPE_DIR, part)
+                    index.remove(dir)
+                    check(resolver.displayName(child) == part) { "Не удалось создать $part" }
+                    child
+                } else return null
+                check(directory(item)) { "Ожидался каталог: $part" }
+                dir = item
+            }
+            return dir
+        }
+
+        override fun read(path: String): java.io.InputStream? {
+            val dir = parent(path, false) ?: return null
+            val item = list(dir)[path.substringAfterLast('/')] ?: return null
+            check(!directory(item)) { "Ожидался файл: $path" }
+            return resolver.openInputStream(item) ?: error("Не удалось прочитать $path")
+        }
+
+        override fun publish(path: String, source: File, previous: String?, expected: String) {
+            val dir = parent(path, true)!!
+            publishFile(dir, list(dir)[source.name], source, previous, expected, job)
+            index.remove(dir)
+        }
     }
 }

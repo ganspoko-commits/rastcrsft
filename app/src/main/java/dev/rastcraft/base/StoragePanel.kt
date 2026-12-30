@@ -10,6 +10,7 @@ import android.provider.DocumentsContract
 import android.widget.EditText
 import androidx.core.content.FileProvider
 import java.io.File
+import org.json.JSONObject
 import java.nio.file.Files
 import java.util.concurrent.Executor
 
@@ -158,19 +159,23 @@ internal class StoragePanel(
     private fun chooseFolder(code: Int) {
         launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            if (code == 62) addFlags(access or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+            if (code == 62 || code == 64) addFlags(access or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
             folder?.let { putExtra(DocumentsContract.EXTRA_INITIAL_URI, it) }
         }, code)
     }
 
     private fun forget() {
         folder?.let { old -> runCatching { resolver.releasePersistableUriPermission(old, access) } }
-        prefs.edit().remove("tree").apply()
+        val edit = prefs.edit().remove("tree")
+        prefs.all.keys.filter { it.startsWith("copy:") }.forEach { edit.remove(it) }
+        edit.apply()
     }
 
     private fun export(owner: String, tree: Uri) {
         task("Копирование проекта", { job ->
-            TreeStorage(resolver, tree).export(File(base, owner), job)
+            val state = TreeStorage(resolver, tree).export(File(base, owner), job)
+            if (folder == tree) check(prefs.edit().putString("copy:$owner", state.toString()).commit())
+            state.getString("folder")
         }) { report("Сохранено в выбранной папке Android • $it") }
     }
 
@@ -190,6 +195,21 @@ internal class StoragePanel(
         items += "Выбрать папку Android…" to { chooseFolder(62) }
         items += "Сохранить проект папкой" to {
             if (tree == null) chooseFolder(64) else export(owner, tree)
+        }
+        if (tree != null && prefs.contains("copy:$owner")) {
+            items += "Обновить файлы внешней копии…" to {
+                val state = JSONObject(prefs.getString("copy:$owner", null)!!)
+                AlertDialog.Builder(host).setTitle(state.getString("folder"))
+                    .setMessage("Записать изменения BASE в существующие файлы? Новые, удалённые и изменённые извне файлы будут пропущены. Отмена остановит следующие замены.")
+                    .setPositiveButton("Обновить") { _, _ ->
+                        task("Обновление копии", { job ->
+                            TreeStorage(resolver, tree).update(File(base, owner), state, job) {
+                                check(folder == tree && prefs.edit().putString("copy:$owner", state.toString()).commit())
+                            }
+                        }, report)
+                    }.setNegativeButton("Отмена", null).show()
+                Unit
+            }
         }
         items += "Импорт проекта из папки…" to { chooseFolder(63) }
         if (tree != null) items += "Отключить папку" to { forget(); report("Папка отключена") }

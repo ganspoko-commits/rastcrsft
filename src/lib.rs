@@ -1,5 +1,6 @@
 mod assets;
 mod design;
+mod git;
 #[cfg(target_os = "android")]
 mod gpu;
 mod javascript;

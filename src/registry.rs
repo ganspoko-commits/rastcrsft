@@ -38,6 +38,7 @@ type Catalog = BTreeMap<String, Installed>;
 
 enum Handler {
     Help,
+    Git,
     Runtime,
     Module,
     Asset,
@@ -113,6 +114,7 @@ impl Registry {
         self.commands.clear();
         for (name, cmd) in [
             ("help", Handler::Help),
+            ("git", Handler::Git),
             ("module", Handler::Module),
             ("runtime", Handler::Runtime),
             ("asset", Handler::Asset),
@@ -306,6 +308,7 @@ pub fn dispatch(base: &Path, root: &Path, line: &str) -> Result<String> {
     let (name, input) = split(line);
     match reg.commands.get(name){
  Some(Handler::Help)=>Ok(format!("projects • py NAME • js NAME • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • current • stop • lines • preview • apply • undo\n{}",reg.commands.keys().cloned().collect::<Vec<_>>().join(" • "))),
+ Some(Handler::Git)=>crate::git::command(root,input),
  Some(Handler::Runtime)=>Ok("python (CPython 3.12) • javascript (QuickJS, .js) • rhai • wasm (Wasmi, .wat / .wasm, ABI 1)".into()),
  Some(Handler::Module)=>reg.module(root,input),
  Some(Handler::Asset)=>assets::project(root).command(input),

@@ -38,7 +38,9 @@ class MainActivity : Activity() {
 
     private fun call(cmd: String, data: String = "", p: String = project, f: String = file,
                      success: (String) -> Unit = { output.text = it }) {
-        if (cmd in listOf("apply", "undo", "open", "init")) {
+        val locksEditor = cmd in listOf("apply", "undo", "open", "init") ||
+            (cmd == "terminal" && data.startsWith("git "))
+        if (locksEditor) {
             changing = true
             editor.isEditable = false
         }
@@ -62,7 +64,7 @@ class MainActivity : Activity() {
             }
             runOnUiThread {
                 if (!isDestroyed) {
-                    if (cmd in listOf("apply", "undo", "open", "init")) {
+                    if (locksEditor) {
                         changing = false
                         editor.isEditable = true
                     }
@@ -153,11 +155,67 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun gitMenu() {
+        if (changing || !ready) return
+        val actions = listOf(
+            "Создать репозиторий" to "init",
+            "Состояние" to "status",
+            "Изменения" to "diff",
+            "Подготовить файл • $file" to "add $file",
+            "Подготовить все изменения" to "add .",
+            "Просмотреть подготовленные изменения" to "diff --cached",
+            "Убрать всё из индекса" to "unstage",
+            "Создать коммит" to "commit",
+            "История" to "log",
+            "Ветки" to "branch",
+            "Создать ветку" to "branch-new",
+            "Переключить ветку" to "switch",
+            "Объединить с веткой" to "merge",
+            "Клонировать в новый проект" to "clone",
+            "Получить ветку из оригинала" to "fetch",
+            "Получить и объединить" to "pull",
+            "Отправить ветку в оригинал" to "push"
+        )
+        AlertDialog.Builder(this).setTitle("Git • $project")
+            .setItems(actions.map { it.first }.toTypedArray()) { _, index ->
+                val (label, op) = actions[index]
+                when (op) {
+                    "commit", "branch-new", "switch", "merge", "clone" ->
+                        ask(if (op == "commit") "Сообщение коммита" else label) {
+                            if (it.isNotBlank()) terminal("git ${op.removeSuffix("-new")} ${it.trim()}")
+                        }
+                    else -> terminal("git $op")
+                }
+            }.show()
+    }
+
+    private fun gitCommand(args: String) {
+        val owner = project
+        val current = file
+        val op = args.takeWhile { !it.isWhitespace() }
+        val refresh = op in listOf("switch", "merge", "pull")
+        save {
+            if (owner != project || current != file || saved != editor.text.toString()) {
+                output.text = "Редактор изменился. Повторите команду Git."
+                return@save
+            }
+            call("terminal", "git $args") { result ->
+                output.text = result
+                if (refresh) {
+                    ready = false
+                    sceneDialog?.dismiss()
+                    load(owner, current)
+                }
+            }
+        }
+    }
+
     private fun terminal(command: String) {
         if (changing && command != "stop") return
-        val parts = command.trim().split(" ", limit = 2)
+        val parts = command.trim().split(Regex("\\s+"), limit = 2)
         val arg = parts.getOrNull(1)
         when (val cmd = parts.first()) {
+            "git" -> gitCommand(arg?.trim().orEmpty())
             "stop", "ls", "projects", "help" -> call(cmd)
             "save" -> save {}
             "asset" -> save { call("asset", arg ?: "stats") }
@@ -229,6 +287,7 @@ class MainActivity : Activity() {
         action("Проекты") { call("projects") { list ->
             ask("Открыть или создать\n$list", project) { terminal("project $it") }
         } }
+        action("Git") { gitMenu() }
         action("Модули") { modules() }
         action("Ресурсы") { save { browser() } }
         action("Импорт файла") { if (!importing) save {

@@ -12,6 +12,7 @@ internal class WebPreview(
     private val activity: Activity,
     private val project: String,
     private val entry: String,
+    private val saveFile: (String) -> Unit,
     private val finished: (String) -> Unit
 ) : Dialog(activity, android.R.style.Theme_Material_NoActionBar) {
     private external fun openResource(base: String, project: String, path: String): Int
@@ -22,6 +23,13 @@ internal class WebPreview(
     private val status = TextView(activity)
     @Volatile private var closed = false
     private var crashed = false
+    private var chooser: ValueCallback<Array<android.net.Uri>>? = null
+
+    fun chosen(uri: android.net.Uri?) {
+        val callback = chooser
+        chooser = null
+        callback?.onReceiveValue(if (uri?.scheme == "content") arrayOf(uri) else null)
+    }
 
     private fun report(text: String) {
         if (closed || console.length >= 65536) return
@@ -119,14 +127,35 @@ internal class WebPreview(
             }
         }
         page.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<android.net.Uri>>,
+                params: FileChooserParams): Boolean {
+                if (closed || chooser != null || params.mode != FileChooserParams.MODE_OPEN) return false
+                chooser = callback
+                android.app.AlertDialog.Builder(activity)
+                    .setMessage("Разрешить странице проекта $project прочитать один выбранный файл?")
+                    .setNegativeButton("Отмена") { _, _ -> chosen(null) }
+                    .setOnCancelListener { chosen(null) }
+                    .setPositiveButton("Выбрать") { _, _ ->
+                        runCatching {
+                            activity.startActivityForResult(android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT)
+                                .addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("*/*"), 65)
+                        }.onFailure { chosen(null) }
+                    }.show()
+                return true
+            }
             override fun onConsoleMessage(msg: ConsoleMessage): Boolean {
                 val file = origin.path(msg.sourceId().orEmpty()) ?: entry
                 report("$file • ${msg.lineNumber()} • ${msg.message()}")
                 return true
             }
         }
-        page.setDownloadListener { _, _, _, _, _ -> report("Загрузка отключена") }
+        page.setDownloadListener { url, _, _, _, _ ->
+            val path = origin.path(url)
+            if (path == null) report("Доступно сохранение только файлов проекта")
+            else saveFile(path)
+        }
         setOnDismissListener {
+            chosen(null)
             closed = true
             if (!crashed) page.stopLoading()
             (page.parent as? ViewGroup)?.removeView(page)

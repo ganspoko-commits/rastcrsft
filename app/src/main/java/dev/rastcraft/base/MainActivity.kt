@@ -36,6 +36,12 @@ class MainActivity : Activity() {
     private var sceneDialog: Preview? = null
     private var ready = false
     private var changing = false
+    private val storage by lazy {
+        StoragePanel(this, worker, { output.text = it }) { name, entry ->
+            save { load(name, entry) }
+        }
+    }
+
     private val prefs by lazy { getSharedPreferences("workspace", MODE_PRIVATE) }
 
     private fun call(cmd: String, data: String = "", p: String = project, f: String = file,
@@ -48,7 +54,7 @@ class MainActivity : Activity() {
         }
         val input = JSONArray(listOf(filesDir.absolutePath + "/projects", p, cmd, f, data)).toString()
         if (cmd in listOf("stop", "run", "current")) launchId++
-        if (cmd == "stop") webPreview?.dismiss()
+        if (cmd == "stop") { storage.cancel(); webPreview?.dismiss() }
         val launch = launchId
         val job = Runnable {
             var webEntry: String? = null
@@ -81,7 +87,7 @@ class MainActivity : Activity() {
                     if (entry != null && result.isSuccess) {
                         if (launch == launchId && project == p && !isFinishing && webPreview == null) {
                             runCatching {
-                                webPreview = WebPreview(this, p, entry) { log ->
+                                webPreview = WebPreview(this, p, entry, { storage.saveAs(p, it) }) { log ->
                                     webPreview = null
                                     if (!isDestroyed) output.text = log
                                 }.also { it.show() }
@@ -521,6 +527,8 @@ class MainActivity : Activity() {
             })
         }
         action("▶ Проект") { terminal("run") }
+        action("Хранилище") { save { storage.menu(project, file) } }
+        action("Сохранить как…") { save { storage.saveAs(project, file) } }
         action("Проверить") { checkSyntax() }
         action("Сцена 2D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
@@ -622,6 +630,11 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(code: Int, result: Int, intent: Intent?) {
         super.onActivityResult(code, result, intent)
+        if (storage.result(code, result, intent, project)) return
+        if (code == 65) {
+            webPreview?.chosen(if (result == RESULT_OK) intent?.data else null)
+            return
+        }
         val uri = intent?.data ?: return
         if (result != RESULT_OK) return
         val base = File(filesDir, "projects")
@@ -807,7 +820,7 @@ class MainActivity : Activity() {
 
     private fun fileActions(path: String, size: Long) {
         val labels = arrayOf("Просмотр байтов", "Открыть текст", "SHA-256",
-            "Предзагрузить", "Освободить или отменить", "Назад")
+            "Предзагрузить", "Освободить или отменить", "Назад", "Сохранить как…", "Поделиться…")
         AlertDialog.Builder(this).setTitle("$path · $size Б").setItems(labels) { _, i ->
             when (i) {
                 0 -> hexPage(path, size, 0)
@@ -822,6 +835,8 @@ class MainActivity : Activity() {
                 3 -> call("asset", "preload 0 $path") { cacheDialog() }
                 4 -> call("asset", "release $path") { cacheDialog() }
                 5 -> browser(path.substringBeforeLast('/', ""))
+                6 -> save { storage.saveAs(project, path) }
+                7 -> save { storage.share(project, path) }
             }
         }.show()
     }
@@ -862,6 +877,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        storage.cancel()
         python?.stop()
         webPreview?.dismiss()
         sceneDialog?.dismiss()

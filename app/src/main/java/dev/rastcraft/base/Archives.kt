@@ -6,18 +6,18 @@ import java.util.zip.*
 import org.json.JSONObject
 
 internal object Archives {
-    fun export(root: File, output: OutputStream) {
+    fun export(root: File, output: OutputStream, transfer: Transfer = Transfer {}) {
         ZipOutputStream(output.buffered()).use { zip ->
-            root.walkTopDown().onEnter { it == root || !it.name.startsWith('.') }
+            ProjectIO.visible(root)
                 .filter { it.isFile && !it.name.startsWith('.') }.forEach { file ->
                     zip.putNextEntry(ZipEntry(file.relativeTo(root).invariantSeparatorsPath))
-                    file.inputStream().use { it.copyTo(zip) }
+                    file.inputStream().use { transfer.copy(it, zip, file.length()) }
                     zip.closeEntry()
                 }
         }
     }
 
-    private fun safe(name: String): String {
+    fun safe(name: String): String {
         require(name.split('/').all {
             it.isNotBlank() && !it.startsWith('.') && '\\' !in it && ':' !in it && '\u0000' !in it
         }) { "Недопустимый путь" }
@@ -63,13 +63,16 @@ internal object Archives {
         }
     }
 
-    fun restore(base: File, name: String, input: InputStream): String {
+    fun restore(base: File, name: String, input: InputStream): String =
+        importFolder(base, name) { unpack(it, input) }
+
+    fun importFolder(base: File, name: String, populate: (File) -> Unit): String {
         require('/' !in name)
         val project = File(base, safe(name))
         require(!project.exists()) { "Проект уже существует" }
         val tmp = Files.createTempDirectory(base.toPath(), ".import").toFile()
         try {
-            unpack(tmp, input)
+            populate(tmp)
             val config = File(tmp, "base.json")
             if (!config.exists() && File(tmp, "index.html").isFile) {
                 config.writeText(JSONObject().put("schema", 1).put("name", name).put("id", name)

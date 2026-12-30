@@ -50,7 +50,7 @@ class PythonBridge(private val activity: Activity, private val api: (String) -> 
 
     fun execute(payload: String): String {
         val entry = JSONObject(payload).getString("entry")
-        check(prompt("$entry\nКод получает права BASE и доступ ко всем её проектам. Запускайте только доверенные файлы.", true) != null) {
+        check(prompt("$entry\nКод получает права BASE, доступ к интернету, проектам и разрешённым документам Android. Запускайте только доверенные файлы.", true) != null) {
             "Запуск отменён"
         }
         if (!Python.isStarted()) Python.start(AndroidPlatform(activity.applicationContext))

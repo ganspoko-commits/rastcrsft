@@ -149,6 +149,8 @@ class MainActivity : Activity() {
             conflict = false
             pendingWrites = 0
             editor.searcher.stopSearch()
+            val ext = file.substringAfterLast('.', "").lowercase()
+            editor.setEditorLanguage(if (Suggestions.supported(ext)) SourceLanguage(ext) else null)
             editor.setText(it)
             val pos = workspace.open(file)
             val line = pos.line.coerceAtMost(editor.lineCount - 1)
@@ -308,6 +310,9 @@ class MainActivity : Activity() {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_S -> save {}
                 android.view.KeyEvent.KEYCODE_F -> editor.beginSearchMode()
+                android.view.KeyEvent.KEYCODE_SPACE -> editor.getComponent(
+                    io.github.rosemoe.sora.widget.component.EditorAutoCompletion::class.java
+                ).requireCompletion()
                 android.view.KeyEvent.KEYCODE_W -> closeTab(file)
                 android.view.KeyEvent.KEYCODE_TAB -> workspace.neighbour(file,
                     if (event.isShiftPressed) -1 else 1)?.let { path -> save { load(project, path) } }
@@ -389,11 +394,64 @@ class MainActivity : Activity() {
         }
     }
 
+    private lateinit var commandField: AutoCompleteTextView
+    private val recent by lazy { CommandHistory(prefs.getString("commands", null)) }
+
+    private fun history() {
+        val entries = recent.entries
+        val dialog = AlertDialog.Builder(this).setTitle("История команд")
+            .setNegativeButton("Закрыть", null)
+        if (entries.isEmpty()) dialog.setMessage("История пуста. Команды с произвольными аргументами не записываются.")
+        else dialog.setItems(entries.toTypedArray()) { _, index ->
+            commandField.setText(entries[index], false)
+            commandField.setSelection(commandField.length())
+            commandField.requestFocus()
+        }.setNeutralButton("Очистить") { _, _ ->
+            recent.clear()
+            prefs.edit().remove("commands").apply()
+        }
+        dialog.show()
+    }
+
+    private fun checkSyntax() {
+        if (!ready || changing) return
+        val version = revision
+        val text = editor.text.toString()
+        call("syntax.check", text) { json ->
+            if (version !== revision || text != editor.text.toString()) {
+                output.text = "Текст изменился. Повторите проверку."
+                return@call
+            }
+            val issues = JSONArray(json)
+            if (issues.length() == 0) {
+                output.text = "$file • синтаксических ошибок не найдено"
+                return@call
+            }
+            val labels = Array(issues.length()) { i ->
+                val row = issues.getJSONArray(i)
+                "${row.getInt(0)}:${row.getInt(1)}  ${row.getString(2)}"
+            }
+            output.text = labels.joinToString("\n")
+            AlertDialog.Builder(this).setTitle("$file • ${issues.length()}")
+                .setItems(labels) { _, i ->
+                    if (revision !== version) return@setItems
+                    val row = issues.getJSONArray(i)
+                    val line = (row.getInt(0) - 1).coerceIn(0, editor.lineCount - 1)
+                    val col = (row.getInt(1) - 1).coerceIn(0, editor.text.getColumnCount(line))
+                    editor.requestFocus()
+                    editor.setSelection(line, col)
+                }.show()
+        }
+    }
+
     private fun terminal(command: String) {
         if (changing && command != "stop") return
+        if (recent.record(command)) prefs.edit().putString("commands", recent.encode()).apply()
         val parts = command.trim().split(Regex("\\s+"), limit = 2)
         val arg = parts.getOrNull(1)
         when (val cmd = parts.first()) {
+            "check" -> checkSyntax()
+            "history" -> history()
             "git" -> gitCommand(arg?.trim().orEmpty())
             "stop", "ls", "projects", "help" -> call(cmd)
             "save" -> save {}
@@ -463,6 +521,7 @@ class MainActivity : Activity() {
             })
         }
         action("▶ Проект") { terminal("run") }
+        action("Проверить") { checkSyntax() }
         action("Сцена 2D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
         action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
@@ -531,11 +590,32 @@ class MainActivity : Activity() {
             text = "BASE • Rhai / Bevy ECS"
         }
         layout.addView(ScrollView(this).apply { addView(output) }, LinearLayout.LayoutParams(-1, 0, 1f))
-        layout.addView(EditText(this).apply {
+        commandField = AutoCompleteTextView(this).apply {
             hint = "Команда BASE • help"
             setSingleLine()
-            setOnEditorActionListener { _, _, _ -> terminal(text.toString()); setText(""); true }
+            isSaveEnabled = false
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_DONE or
+                android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            threshold = 1
+            setAdapter(ArrayAdapter(this@MainActivity, android.R.layout.simple_dropdown_item_1line, CommandHistory.commands))
+            setOnEditorActionListener { _, _, event ->
+                if (event == null || event.action == android.view.KeyEvent.ACTION_DOWN) {
+                    val line = text.toString()
+                    setText("", false)
+                    dismissDropDown()
+                    if (line.isNotBlank()) terminal(line)
+                }
+                true
+            }
+        }
+        val footer = LinearLayout(this)
+        footer.addView(commandField, LinearLayout.LayoutParams(0, -2, 1f))
+        footer.addView(Button(this).apply {
+            text = "История"
+            setOnClickListener { history() }
         })
+        layout.addView(footer)
         setContentView(layout)
         load(prefs.getString("project", project)!!, prefs.getString("file", file)!!, true)
     }

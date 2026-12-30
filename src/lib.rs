@@ -9,6 +9,7 @@ mod physics;
 mod python;
 mod registry;
 mod scene;
+mod syntax;
 mod wasm;
 mod web;
 use anyhow::{ensure, Result};
@@ -216,6 +217,7 @@ fn dispatch_request(
             };
             registry::dispatch(base, &root, &line)
         }
+        "syntax.check" => syntax::check(file, data),
         "lines" => Ok(read(file)?.lines().count().to_string()),
         "run" | "current" => {
             STOP.store(false, Ordering::Relaxed);

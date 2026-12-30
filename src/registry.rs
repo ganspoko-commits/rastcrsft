@@ -122,7 +122,7 @@ impl Registry {
         ] {
             self.commands.insert(name.into(), cmd);
         }
-        let reserved="stop web py js ls projects save design visual scene run current lines open project new preview apply undo";
+        let reserved="stop check history web py js ls projects save design visual scene run current lines open project new preview apply undo";
         let mut unresolved = BTreeMap::new();
         for (id, item) in &self.items {
             if !item.enabled {
@@ -307,7 +307,7 @@ pub fn dispatch(base: &Path, root: &Path, line: &str) -> Result<String> {
     let mut reg = Registry::open(base)?;
     let (name, input) = split(line);
     match reg.commands.get(name){
- Some(Handler::Help)=>Ok(format!("projects • web NAME • py NAME • js NAME • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • current • stop • lines • preview • apply • undo\n{}",reg.commands.keys().cloned().collect::<Vec<_>>().join(" • "))),
+ Some(Handler::Help)=>Ok(format!("projects • check • history • web NAME • py NAME • js NAME • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • current • stop • lines • preview • apply • undo\n{}",reg.commands.keys().cloned().collect::<Vec<_>>().join(" • "))),
  Some(Handler::Git)=>crate::git::command(root,input),
  Some(Handler::Runtime)=>Ok("web (Android WebView) • python (CPython 3.12) • javascript (QuickJS, .js) • rhai • wasm (Wasmi, .wat / .wasm, ABI 1)".into()),
  Some(Handler::Module)=>reg.module(root,input),

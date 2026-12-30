@@ -171,10 +171,21 @@ mod tests {
     use bevy_ecs::world::World;
     use std::path::Path;
     const BEACON: &str = include_str!("../examples/beacon/main.rhai");
+    const IMPACT: &str = include_str!("../examples/impact/main.rhai");
     fn scene(src: &str, steps: usize) -> Result<(View, Vec<Batch>)> {
-        let base = Path::new("examples/beacon");
+        let base = Path::new(if src == IMPACT {
+            "examples/impact"
+        } else {
+            "examples/beacon"
+        });
         let (_, mut game) = prepare_game(src, World::new(), assets::project(base), base)?;
-        for _ in 0..steps {
+        for i in 0..steps {
+            if src == IMPACT && i == 30 {
+                game.sample(crate::game::Pointer {
+                    pressed: true,
+                    ..Default::default()
+                });
+            }
             game.tick(1. / 60.)?;
         }
         let result = space::extract(&mut game.world.lock().unwrap()).unwrap();
@@ -315,6 +326,20 @@ mod tests {
         assert!(img.pixels().filter(|p| p[0] > 180 && p[1] > 100).count() > 500);
         if let Some(path) = std::env::var_os("BASE_PREVIEW") {
             img.save(path)?;
+        }
+        let before = render(IMPACT, 1024, 640, 30)?;
+        let after = render(IMPACT, 1024, 640, 66)?;
+        assert!(
+            before
+                .pixels()
+                .zip(after.pixels())
+                .filter(|(a, b)| a != b)
+                .count()
+                > 10000
+        );
+        if let Some(path) = std::env::var_os("BASE_IMPACT") {
+            before.save(std::path::Path::new(&path).join("Impact-before.png"))?;
+            after.save(std::path::Path::new(&path).join("Impact-after.png"))?;
         }
         Ok(())
     }

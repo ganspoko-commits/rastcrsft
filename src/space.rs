@@ -3,8 +3,10 @@ use crate::scene::Shared;
 use bevy_ecs::prelude::*;
 use glam::{Mat4, Quat, Vec3};
 use parry3d::shape::{Ball, Cone, Cuboid, Cylinder};
+use rapier3d::parry as parry3d;
 use std::sync::{Arc, OnceLock};
 
+pub(crate) mod physics;
 type Script<T> = Result<T, Box<rhai::EvalAltResult>>;
 pub type Geometry = Arc<Vec<[f32; 6]>>;
 
@@ -35,8 +37,18 @@ impl View {
         [a, b, c, d, self.light.extend(self.ambient).to_array()]
     }
 }
+#[derive(Copy, Clone)]
+enum Form {
+    Box,
+    Sphere,
+    Cylinder,
+    Cone,
+    Mesh,
+}
+
 #[derive(Component)]
 struct Object {
+    form: Form,
     mesh: Geometry,
     pos: Vec3,
     size: Vec3,
@@ -56,18 +68,19 @@ fn triangle(data: &mut Vec<[f32; 6]>, p: [Vec3; 3], smooth: bool) -> Script<()> 
     Ok(())
 }
 
-fn primitive(name: &str) -> Script<Geometry> {
+fn primitive(name: &str) -> Script<(Form, Geometry)> {
     static MESHES: [OnceLock<Geometry>; 4] = [const { OnceLock::new() }; 4];
-    let index = match name {
-        "box" => 0,
-        "sphere" => 1,
-        "cylinder" => 2,
-        "cone" => 3,
+    let form = match name {
+        "box" => Form::Box,
+        "sphere" => Form::Sphere,
+        "cylinder" => Form::Cylinder,
+        "cone" => Form::Cone,
         _ => return Err("Нужен box, sphere, cylinder или cone".into()),
     };
+    let index = form as usize;
     let slot = &MESHES[index];
     if let Some(mesh) = slot.get() {
-        return Ok(mesh.clone());
+        return Ok((form, mesh.clone()));
     }
     let (vertices, faces) = match index {
         0 => Cuboid::new(parry3d::na::Vector3::repeat(0.5)).to_trimesh(),
@@ -83,7 +96,7 @@ fn primitive(name: &str) -> Script<Geometry> {
         });
         triangle(&mut data, p, index == 1)?;
     }
-    Ok(slot.get_or_init(|| Arc::new(data)).clone())
+    Ok((form, slot.get_or_init(|| Arc::new(data)).clone()))
 }
 fn vector(x: f64, y: f64, z: f64) -> Script<Vec3> {
     let p = Vec3::new(x as f32, y as f32, z as f32);
@@ -98,8 +111,9 @@ fn rgb(c: i64) -> Script<Vec3> {
     }
     Ok(Vec3::new((c >> 16) as f32, ((c >> 8) & 255) as f32, (c & 255) as f32) / 255.)
 }
-fn spawn(shared: &Shared, mesh: Geometry, color: i64) -> Script<i64> {
+fn spawn(shared: &Shared, (form, mesh): (Form, Geometry), color: i64) -> Script<i64> {
     let object = Object {
+        form,
         mesh,
         color: rgb(color)?,
         pos: Vec3::ZERO,
@@ -115,6 +129,7 @@ fn entity(id: i64) -> Script<Entity> {
 }
 
 pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
+    physics::bind(engine, world);
     let w = world.clone();
     engine.register_fn("shape3d", move |name: &str, c: i64| {
         spawn(&w, primitive(name)?, c)
@@ -139,7 +154,7 @@ pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
                 }
                 triangle(&mut data, xyz, false)?;
             }
-            spawn(&w, Arc::new(data), c)
+            spawn(&w, (Form::Mesh, Arc::new(data)), c)
         },
     );
     for name in ["move3d", "scale3d", "rotate3d"] {
@@ -147,7 +162,9 @@ pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
         engine.register_fn(name, move |id: i64, x: f64, y: f64, z: f64| -> Script<()> {
             let v = vector(x, y, z)?;
             let mut w = w.lock().unwrap();
-            let mut obj = w.get_mut::<Object>(entity(id)?).ok_or("Нет объекта 3D")?;
+            let e = entity(id)?;
+            let previous = w.get::<Object>(e).ok_or("Нет объекта 3D")?.size;
+            let mut obj = w.get_mut::<Object>(e).unwrap();
             match name {
                 "move3d" => obj.pos = v,
                 "scale3d" => {
@@ -157,6 +174,10 @@ pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
                     obj.size = v;
                 }
                 _ => obj.rotation = Quat::from_euler(glam::EulerRot::XYZ, v.x, v.y, v.z),
+            }
+            if let Err(err) = physics::transform(&mut w, e, name == "scale3d") {
+                w.get_mut::<Object>(e).unwrap().size = previous;
+                return Err(err);
             }
             Ok(())
         });
@@ -175,6 +196,7 @@ pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
         let mut w = w.lock().unwrap();
         let e = entity(id)?;
         w.get::<Object>(e).ok_or("Нет объекта 3D")?;
+        physics::remove(&mut w, e);
         w.despawn(e);
         Ok(())
     });

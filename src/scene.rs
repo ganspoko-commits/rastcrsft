@@ -25,6 +25,7 @@ pub fn advance(world: &mut World, dt: f64) {
         body.y += body.vy * dt;
     }
     crate::physics::advance(world, dt);
+    crate::space::physics::advance(world, dt);
     crate::sprite::advance(world, dt);
 }
 

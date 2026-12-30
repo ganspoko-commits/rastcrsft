@@ -137,6 +137,34 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     match cmd {
         "init" | "js" | "py" | "open" | "visual" => read(file),
         cmd if cmd.starts_with("edit.") => design::action(&root, cmd, data),
+        "editor.save" | "editor.copy" => {
+            let path = patch::path(&root, file)?;
+            if cmd == "editor.save" {
+                use sha2::{Digest, Sha256};
+                let (expected, text) = data
+                    .split_once('\n')
+                    .ok_or_else(|| anyhow::anyhow!("Нет версии файла"))?;
+                let mut digest = Sha256::new();
+                let mut input = fs::File::open(&path)
+                    .map_err(|_| anyhow::anyhow!("Файл недоступен. Сохраните копию."))?;
+                std::io::copy(&mut input, &mut digest)?;
+                ensure!(
+                    format!("{:x}", digest.finalize()) == expected,
+                    "Файл изменён вне редактора. Сохраните копию или перечитайте файл."
+                );
+                patch::write(&path, text)?;
+            } else {
+                use std::io::Write;
+                let parent = path.parent().unwrap();
+                fs::create_dir_all(parent)?;
+                let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+                tmp.write_all(data.as_bytes())?;
+                tmp.as_file().sync_all()?;
+                tmp.persist_noclobber(&path)?;
+                fs::File::open(parent)?.sync_all()?;
+            }
+            Ok("Сохранено".into())
+        }
         "save" => {
             patch::write(&patch::path(&root, file)?, data)?;
             Ok("Сохранено".into())
@@ -245,6 +273,23 @@ pub extern "system" fn Java_dev_rastcraft_base_MainActivity_request(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn editor_conflicts() -> Result<()> {
+        use sha2::{Digest, Sha256};
+        let dir = tempfile::tempdir()?;
+        let call = |op: &str, path: &str, data: &str| execute(dir.path(), "p", op, path, data);
+        let old = call("init", "main.rhai", "")?;
+        let update = format!("{:x}\nПривет 🪐\r\n", Sha256::digest(&old));
+        call("editor.save", "main.rhai", &update)?;
+        assert!(call("editor.save", "main.rhai", &update).is_err());
+        assert_eq!(call("open", "main.rhai", "")?, "Привет 🪐\r\n");
+        assert!(call("editor.save", "missing", &update).is_err());
+        call("editor.copy", "src/copy.txt", "draft")?;
+        assert!(call("editor.copy", "src/copy.txt", "other").is_err());
+        assert!(call("editor.copy", "../escape", "other").is_err());
+        assert_eq!(call("open", "src/copy.txt", "")?, "draft");
+        Ok(())
+    }
     #[test]
     fn pipeline() -> Result<()> {
         let d = tempfile::tempdir()?;

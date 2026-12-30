@@ -38,7 +38,7 @@ class MainActivity : Activity() {
 
     private fun call(cmd: String, data: String = "", p: String = project, f: String = file,
                      success: (String) -> Unit = { output.text = it }) {
-        val locksEditor = cmd in listOf("apply", "undo", "open", "init") ||
+        val locksEditor = cmd in listOf("apply", "undo", "open", "init", "editor.copy", "py", "js", "visual") ||
             (cmd == "terminal" && data.startsWith("git "))
         if (locksEditor) {
             changing = true
@@ -71,6 +71,7 @@ class MainActivity : Activity() {
                     result.fold(success) {
                         output.text = it.message
                         if (!ready && f != "base.json") load(p, "base.json")
+                        else if (cmd == "open" && p != project && f != "base.json") load(p, "base.json")
                     }
                 }
             }
@@ -109,34 +110,187 @@ class MainActivity : Activity() {
         if (init && f.isEmpty()) {
             call("init", p = p, f = "base.json") {
                 val entry = runCatching { JSONObject(it).getString("entry") }.getOrDefault("base.json")
-                load(p, entry)
+                val last = prefs.getString("active:$p", null)
+                load(p, last ?: entry)
             }
             return
         }
         call(if (init) "init" else "open", p = p, f = f) {
-            ready = true
+            rememberCaret()
+            ready = false
+            editor.removeCallbacks(autosave)
+            if (p != project || workspace.files.isEmpty()) {
+                workspace = Workspace(prefs.getString("tabs:$p", null))
+            }
             project = p
             file = f
-            titleView.text = "  BASE   /   $p   /   $f"
+            title()
             saved = it
+            revision = Revision(it)
+            conflict = false
+            pendingWrites = 0
+            editor.searcher.stopSearch()
             editor.setText(it)
-            prefs.edit().putString("project", p).putString("file", f).apply()
+            val pos = workspace.open(file)
+            val line = pos.line.coerceAtMost(editor.lineCount - 1)
+            editor.setSelection(line, pos.column.coerceAtMost(editor.text.getColumnCount(line)))
+            ready = true
+            storeTabs()
+            drawTabs()
+            prefs.edit().putString("project", p).putString("file", f).putString("active:$p", f).apply()
             after()
         }
     }
 
-    private fun save(then: () -> Unit) {
+    private lateinit var tabs: LinearLayout
+    private var workspace = Workspace(null)
+    private var revision = Revision("")
+    private var pendingWrites = 0
+    private var conflict = false
+    private val autosave = Runnable {
+        if (!conflict && pendingWrites == 0) persist(false) {}
+    }
+
+    private fun title(state: String = "") {
+        titleView.text = "  BASE   /   $project   /   $file    $state"
+    }
+
+    private fun rememberCaret() {
+        if (!::editor.isInitialized || file !in workspace.files) return
+        workspace.remember(file, Caret(editor.cursor.leftLine, editor.cursor.leftColumn))
+        storeTabs()
+    }
+
+    private fun storeTabs() {
+        prefs.edit().putString("tabs:$project", workspace.encode()).apply()
+    }
+
+    private fun drawTabs() {
+        tabs.removeAllViews()
+        workspace.files.forEach { path ->
+            val selected = file == path
+            val tab = Button(this).apply {
+                text = path
+                isAllCaps = false
+                setSingleLine()
+                setTextColor(if (selected) 0xff70e4bd.toInt() else Color.LTGRAY)
+                setBackgroundColor(if (selected) 0xff253f42.toInt() else Color.TRANSPARENT)
+                setOnClickListener { if (!selected) save { load(project, path) } }
+                setOnLongClickListener { closeTab(path); true }
+            }
+            tabs.addView(tab)
+            if (selected) tab.post { tab.requestRectangleOnScreen(android.graphics.Rect(0,0,tab.width,tab.height)) }
+        }
+        tabs.addView(Button(this).apply {
+            text = "×"
+            contentDescription = "Закрыть текущую вкладку"
+            setOnClickListener { closeTab(file) }
+        })
+    }
+
+    private fun closeTab(path: String) {
+        if (changing) return
+        fun remove() { workspace.close(path); storeTabs(); drawTabs() }
+        if (path != file) { remove(); return }
+        val next = workspace.neighbour(path, -1) ?: "base.json"
+        if (next == path) return
+        save { load(project, next) { remove() } }
+    }
+
+    private fun save(then: () -> Unit) = persist(true, then)
+
+    private fun persist(manual: Boolean, then: () -> Unit) {
         if (!ready || changing) return
+        editor.removeCallbacks(autosave)
         val text = editor.text.toString()
-        if (text == saved) {
+        if (pendingWrites == 0 && text == saved) {
+            conflict = false
+            title()
             then()
             return
         }
-        call("save", text) {
-            saved = text
-            output.text = it
-            then()
+        val target = revision
+        val owner = project
+        val path = file
+        if (manual) {
+            changing = true
+            editor.isEditable = false
         }
+        pendingWrites++
+        title("Сохранение…")
+        worker.execute {
+            val result = runCatching {
+                target.save(text) { payload ->
+                    val input = JSONArray(listOf(filesDir.absolutePath + "/projects", owner,
+                        "editor.save", path, payload))
+                    JSONObject(request(input.toString())).getStringOrThrow()
+                }
+            }
+            runOnUiThread {
+                if (isDestroyed || target !== revision) return@runOnUiThread
+                pendingWrites--
+                if (manual) {
+                    changing = false
+                    editor.isEditable = true
+                }
+                result.fold({
+                    saved = text
+                    conflict = false
+                    if (text == editor.text.toString()) {
+                        title("✓")
+                        then()
+                    } else {
+                        title("●")
+                        if (pendingWrites == 0) {
+                            editor.removeCallbacks(autosave)
+                            editor.postDelayed(autosave, 1200)
+                        }
+                        if (manual) output.text = "Текст изменился. Повторите действие."
+                    }
+                }, {
+                    conflict = true
+                    title("⚠ Не сохранено")
+                    output.text = it.message
+                    if (manual && !isFinishing) resolveConflict(it.message.orEmpty())
+                })
+            }
+        }
+    }
+
+    private fun resolveConflict(message: String) {
+        AlertDialog.Builder(this).setTitle("Не удалось сохранить $file").setMessage(message)
+            .setPositiveButton("Сохранить копию") { _, _ ->
+                ask("Новый путь", "$file.copy") { name ->
+                    val path = name.trim()
+                    call("editor.copy", editor.text.toString(), f = path) { load(project, path) }
+                }
+            }
+            .setNeutralButton("Перечитать") { _, _ ->
+                AlertDialog.Builder(this).setMessage("Отбросить несохранённый текст и открыть версию с диска?")
+                    .setPositiveButton("Перечитать") { _, _ -> load(project, file) }
+                    .setNegativeButton("Отмена", null).show()
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    override fun onPause() {
+        rememberCaret()
+        if (!conflict) persist(false) {}
+        super.onPause()
+    }
+
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (::editor.isInitialized && event.isCtrlPressed && !changing && editor.hasFocus() && event.action == android.view.KeyEvent.ACTION_DOWN) {
+            when (event.keyCode) {
+                android.view.KeyEvent.KEYCODE_S -> save {}
+                android.view.KeyEvent.KEYCODE_F -> editor.beginSearchMode()
+                android.view.KeyEvent.KEYCODE_W -> closeTab(file)
+                android.view.KeyEvent.KEYCODE_TAB -> workspace.neighbour(file,
+                    if (event.isShiftPressed) -1 else 1)?.let { path -> save { load(project, path) } }
+                else -> return super.dispatchKeyEvent(event)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     private fun ask(label: String, initial: String = "", accept: (String) -> Unit) {
@@ -244,11 +398,15 @@ class MainActivity : Activity() {
                 checkPatch(JSONObject().put("file", arg).put("create", "").toString())
             }
             "preview" -> save { ask("Правки JSON", patch, ::checkPatch) }
-            "apply", "undo" -> if (saved == editor.text.toString()) {
+            "apply", "undo" -> if (pendingWrites == 0 && saved == editor.text.toString()) {
+                val destination = if (cmd == "apply") runCatching {
+                    val item = JSONObject(patch)
+                    if (item.has("create") && !item.has("files")) item.getString("file") else file
+                }.getOrDefault(file) else file
                 call(cmd, patch) {
                     output.text = it
                     ready = false
-                    load(project, file)
+                    load(project, destination)
                 }
             } else output.text = "Сначала сохраните файл"
             else -> if (cmd.isNotEmpty()) call("terminal", command.trim())
@@ -296,9 +454,15 @@ class MainActivity : Activity() {
                 addCategory(Intent.CATEGORY_OPENABLE)
             }, 4)
         } }
-        action("Файлы") { call("ls") { list ->
-            ask("Открыть по пути\n$list", file) { terminal("open $it") }
-        } }
+        action("Файлы") { save { browser(direct = true) } }
+        action("Поиск и замена") { if (ready && !changing) editor.beginSearchMode() }
+        action("К строке") {
+            ask("Номер строки") { value ->
+                val row = value.trim().toIntOrNull()
+                if (row != null && row in 1..editor.lineCount) editor.setSelection(row - 1, 0)
+                else output.text = "Укажите строку от 1 до ${editor.lineCount}"
+            }
+        }
         action("+ Файл") { ask("Путь") { terminal("new $it") } }
         action("Правки JSON") { terminal("preview") }
         action("Импорт JSON") {
@@ -318,10 +482,19 @@ class MainActivity : Activity() {
             }, 3)
         }
         action("Откат") { terminal("undo") }
-        action("↶") { editor.undo() }
-        action("↷") { editor.redo() }
+        action("↶") { if (!changing) editor.undo() }
+        action("↷") { if (!changing) editor.redo() }
         layout.addView(HorizontalScrollView(this).apply { addView(bar) })
+        tabs = LinearLayout(this)
+        layout.addView(HorizontalScrollView(this).apply { addView(tabs) })
         editor = CodeEditor(this).apply { colorScheme = SchemeDarcula() }
+        editor.subscribeEvent(io.github.rosemoe.sora.event.ContentChangeEvent::class.java) { _, _ ->
+            if (ready && !changing) {
+                title(if (conflict) "⚠ Не сохранено" else "●")
+                editor.removeCallbacks(autosave)
+                editor.postDelayed(autosave, 1200)
+            }
+        }
         layout.addView(editor, LinearLayout.LayoutParams(-1, 0, 4f))
         output = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -424,7 +597,7 @@ class MainActivity : Activity() {
                         contentResolver.openInputStream(uri)!!.use { Archives.restore(base, name, it) }
                     }
                     runOnUiThread {
-                        if (!isDestroyed) entry.fold({ load(name, it) }) { output.text = it.message }
+                        if (!isDestroyed) entry.fold({ path -> save { load(name, path) } }) { output.text = it.message }
                     }
                 }
             }
@@ -475,7 +648,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun browser(dir: String = "") {
+    private fun browser(dir: String = "", direct: Boolean = false) {
         val owner = project
         call("asset", "ls $dir") { json ->
             if (owner != project) return@call
@@ -489,11 +662,15 @@ class MainActivity : Activity() {
                 .setItems(labels) { _, i ->
                     val row = rows.getJSONArray(i)
                     val path = if (dir.isEmpty()) row.getString(1) else "$dir/${row.getString(1)}"
-                    if (row.getBoolean(0)) fileActions(path, row.getLong(2)) else browser(path)
+                    when {
+                        !row.getBoolean(0) -> browser(path, direct)
+                        direct && row.getLong(2) <= 4L * 1024 * 1024 -> terminal("open $path")
+                        else -> fileActions(path, row.getLong(2))
+                    }
                 }.setPositiveButton("Кеш") { _, _ -> cacheDialog() }
                 .setNegativeButton("Закрыть", null)
             if (dir.isNotEmpty()) dialog.setNeutralButton("Вверх") { _, _ ->
-                browser(dir.substringBeforeLast('/', ""))
+                browser(dir.substringBeforeLast('/', ""), direct)
             }
             dialog.show()
         }
@@ -578,6 +755,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         python?.stop()
         sceneDialog?.dismiss()
+        editor.removeCallbacks(autosave)
         editor.release()
         super.onDestroy()
     }

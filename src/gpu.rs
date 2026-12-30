@@ -124,31 +124,33 @@ impl Renderer {
         elapsed: f64,
         span: f32,
         center: [f32; 2],
+        input: crate::game::Pointer,
     ) -> Result<()> {
         if (width, height) != (self.config.width, self.config.height) {
             self.config.width = width;
             self.config.height = height;
             self.surface.configure(&self.device, &self.config);
         }
-        let world = scene::ACTIVE
+        let game = crate::game::ACTIVE
             .lock()
             .unwrap()
             .clone()
             .ok_or_else(|| anyhow!("Запустите проект"))?;
         {
-            let mut world = world.lock().unwrap();
+            let mut game = game.lock().unwrap();
+            game.sample(input);
             const DT: f64 = 1. / 60.;
             if elapsed < 0. {
-                scene::advance(&mut world, DT)
+                game.tick(DT)?
             } else {
                 self.accumulator += elapsed.min(0.25);
                 while self.accumulator >= DT {
-                    scene::advance(&mut world, DT);
+                    game.tick(DT)?;
                     self.accumulator -= DT;
                 }
             }
             scene::extract(
-                &mut world,
+                &mut game.world.lock().unwrap(),
                 width as f32 / height as f32,
                 span,
                 center,
@@ -220,6 +222,9 @@ pub extern "system" fn Java_dev_rastcraft_base_Preview_render(
     span: f32,
     cx: f32,
     cy: f32,
+    px: f32,
+    py: f32,
+    flags: i32,
 ) -> jstring {
     let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         GPU.with(|slot| -> Result<Option<String>> {
@@ -238,7 +243,19 @@ pub extern "system" fn Java_dev_rastcraft_base_Preview_render(
                 status = Some(name);
             }
             let renderer = slot.as_mut().ok_or_else(|| anyhow!("Нет контекста GPU"))?;
-            renderer.frame(width as u32, height as u32, dt, span, [cx, cy])?;
+            renderer.frame(
+                width as u32,
+                height as u32,
+                dt,
+                span,
+                [cx, cy],
+                crate::game::Pointer {
+                    x: px as f64,
+                    y: py as f64,
+                    down: flags & 1 != 0,
+                    pressed: flags & 2 != 0,
+                },
+            )?;
             Ok(status)
         })
     }))

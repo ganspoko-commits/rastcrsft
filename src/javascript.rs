@@ -87,7 +87,7 @@ pub fn run(
         Ok(())
     })?;
     anyhow::ensure!(!stopped(), "Остановлено");
-    *scene::ACTIVE.lock().unwrap() = Some(world);
+    crate::game::publish(world, None);
     let result = out.lock().unwrap().clone();
     Ok(result)
 }

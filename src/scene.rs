@@ -2,7 +2,6 @@ use bevy_ecs::prelude::*;
 use std::sync::{Arc, Mutex};
 
 pub type Shared = Arc<Mutex<World>>;
-pub static ACTIVE: Mutex<Option<Shared>> = Mutex::new(None);
 
 #[derive(Component)]
 pub struct Body {

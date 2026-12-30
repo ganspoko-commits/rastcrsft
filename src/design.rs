@@ -1,7 +1,7 @@
 //! Durable scene data and disposable ECS instances. Only explicit authoring commands write files.
 use crate::{
     patch, physics,
-    scene::{self, Body, Shared},
+    scene::{Body, Shared},
 };
 use anyhow::{anyhow, ensure, Result};
 use bevy_ecs::prelude::*;
@@ -206,7 +206,7 @@ static SESSION: Mutex<Option<Session>> = Mutex::new(None);
 
 fn publish(world: World) -> Shared {
     let shared = Arc::new(Mutex::new(world));
-    *scene::ACTIVE.lock().unwrap() = Some(shared.clone());
+    crate::game::publish(shared.clone(), None);
     shared
 }
 pub fn action(root: &Path, cmd: &str, data: &str) -> Result<String> {

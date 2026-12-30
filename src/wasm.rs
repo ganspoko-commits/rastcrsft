@@ -154,6 +154,6 @@ pub fn project(code: &[u8], world: World, entry: &str, args: &[i32]) -> Result<S
     let mut vm = Vm::new(code, true, Some(world))?;
     let result = vm.call(entry, args)?;
     let world = vm.store.data_mut().world.take().unwrap();
-    *crate::scene::ACTIVE.lock().unwrap() = Some(std::sync::Arc::new(std::sync::Mutex::new(world)));
+    crate::game::publish(std::sync::Arc::new(std::sync::Mutex::new(world)), None);
     Ok(vm.output(result))
 }

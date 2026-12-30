@@ -36,7 +36,7 @@ pub fn finish(commit: bool) -> Result<String> {
     if commit {
         ensure!(!STOP.load(Ordering::Relaxed), "Остановлено");
         let world = w.ok_or_else(|| anyhow::anyhow!("Нет сеанса Python"))?;
-        *scene::ACTIVE.lock().unwrap() = Some(Arc::new(Mutex::new(world)));
+        crate::game::publish(Arc::new(Mutex::new(world)), None);
     }
     Ok(String::new())
 }

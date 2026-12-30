@@ -10,12 +10,20 @@ import android.widget.*
 /** Only the rendering thread touches the native GPU context. */
 internal class Preview(activity: MainActivity, project: String? = null, afterEdit: () -> Unit = {}) : Dialog(activity, android.R.style.Theme_Material_NoActionBar),
     TextureView.SurfaceTextureListener, Choreographer.FrameCallback {
-    private external fun render(surface: Surface?, width: Int, height: Int, dt: Double, span: Float, cx: Float, cy: Float): String?
+    private external fun render(surface: Surface?, width: Int, height: Int, dt: Double, span: Float, cx: Float, cy: Float, px: Float = 0f, py: Float = 0f, flags: Int = 0): String?
     private val worker = HandlerThread("BASE Vulkan").apply { start() }
     private val handler = Handler(worker.looper)
     private val texture = TextureView(activity)
     private val status = TextView(activity).apply { text = "  Подключение Vulkan…" }
     private val clock = Choreographer.getInstance()
+    private var pointerX = 0f
+    private var pointerY = 0f
+    private var pointerDown = false
+    private var pressed = false
+    private fun resetInput() {
+        pointerDown = false
+        pressed = false
+    }
     private var running = false
     private var last = 0L
     private var steps = 0
@@ -50,6 +58,13 @@ internal class Preview(activity: MainActivity, project: String? = null, afterEdi
         var camera = tools == null
         var testing = tools == null
         var switching = false
+        var gameInput = false
+        val inputMode = button("Ввод: камера") {
+            gameInput = !gameInput
+            resetInput()
+            it.text = if (gameInput) "Ввод: игра" else "Ввод: камера"
+        }
+        inputMode.visibility = if (testing) View.VISIBLE else View.GONE
         lateinit var play: Button
         lateinit var step: Button
         if (tools != null && project != null) {
@@ -81,6 +96,9 @@ internal class Preview(activity: MainActivity, project: String? = null, afterEdi
                                 }
                                 play.visibility = if (testing) View.VISIBLE else View.GONE
                                 step.visibility = play.visibility
+                                inputMode.visibility = play.visibility
+                                resetInput()
+                                failed = false
                                 play.isEnabled = true
                                 step.isEnabled = true
                                 running = testing && result.isSuccess
@@ -136,6 +154,19 @@ internal class Preview(activity: MainActivity, project: String? = null, afterEdi
         var y = 0f
         var dragging = false
         texture.setOnTouchListener { view, event ->
+            if (testing && gameInput) {
+                val units = span / view.width.coerceAtLeast(1)
+                if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.pointerCount > 1) {
+                    resetInput()
+                } else if (event.actionMasked == MotionEvent.ACTION_DOWN || pointerDown) {
+                    pointerX = centerX + (event.x - view.width / 2f) * units
+                    pointerY = centerY - (event.y - view.height / 2f) * units
+                    pointerDown = event.actionMasked != MotionEvent.ACTION_UP
+                    if (event.actionMasked == MotionEvent.ACTION_DOWN) pressed = true
+                    if (!pointerDown) view.performClick()
+                }
+                return@setOnTouchListener true
+            }
             zoom.onTouchEvent(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> { x = event.x; y = event.y; dragging = true }
@@ -188,6 +219,7 @@ internal class Preview(activity: MainActivity, project: String? = null, afterEdi
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         active = hasFocus
+        if (!active) resetInput()
         last = 0L
         clock.removeFrameCallback(this)
         if (active && !closed) clock.postFrameCallback(this)
@@ -214,8 +246,12 @@ internal class Preview(activity: MainActivity, project: String? = null, afterEdi
         val cx = centerX
         val cy = centerY
         val generation = epoch
+        val px = pointerX
+        val py = pointerY
+        val flags = (if (pointerDown) 1 else 0) or (if (pressed) 2 else 0)
+        pressed = false
         handler.post {
-            val result = try { render(target, w, h, dt, scale, cx, cy) } finally { target?.release() }
+            val result = try { render(target, w, h, dt, scale, cx, cy, px, py, flags) } finally { target?.release() }
             texture.post {
                 busy = false
                 if (generation == epoch && result != null) {

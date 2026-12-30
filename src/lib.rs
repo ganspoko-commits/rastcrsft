@@ -1,5 +1,6 @@
 mod assets;
 mod design;
+mod game;
 mod git;
 #[cfg(target_os = "android")]
 mod gpu;
@@ -30,7 +31,17 @@ use std::{
 };
 static STOP: AtomicBool = AtomicBool::new(false);
 static LOCK: Mutex<()> = Mutex::new(());
-fn run(src: &str, mut initial: World, resources: assets::Assets, base: &Path) -> Result<String> {
+fn run(src: &str, initial: World, resources: assets::Assets, base: &Path) -> Result<String> {
+    let (output, game) = prepare_game(src, initial, resources, base)?;
+    game::publish(game.world, game.script);
+    Ok(output)
+}
+fn prepare_game(
+    src: &str,
+    mut initial: World,
+    resources: assets::Assets,
+    base: &Path,
+) -> Result<(String, game::Game)> {
     initial.insert_resource(resources.clone());
     let world = Arc::new(Mutex::new(initial));
     let log = Arc::new(Mutex::new(String::new()));
@@ -52,15 +63,33 @@ fn run(src: &str, mut initial: World, resources: assets::Assets, base: &Path) ->
     assets::bind(&mut engine, resources);
     scene::bind(&mut engine, &world);
     design::bind(&mut engine, &world);
+    let pointer = game::bind(&mut engine);
+    let ast = engine.compile(src).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let mut scope = rhai::Scope::new();
     let value = engine
-        .eval::<rhai::Dynamic>(src)
+        .eval_ast_with_scope::<rhai::Dynamic>(&mut scope, &ast)
         .map_err(|e| anyhow::anyhow!("{e}"))?;
     let mut s = log.lock().unwrap().clone();
     if !value.is_unit() {
         s.push_str(&value.to_string());
     }
-    *scene::ACTIVE.lock().unwrap() = Some(world);
-    Ok(s)
+    let has_update = ast
+        .iter_functions()
+        .any(|f| f.name == "update" && f.params.len() == 1);
+    let script = has_update.then_some(game::Script {
+        engine,
+        ast,
+        scope,
+        pointer,
+    });
+    Ok((
+        s,
+        game::Game {
+            world,
+            script,
+            input: Default::default(),
+        },
+    ))
 }
 #[cfg(test)]
 fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Result<String> {

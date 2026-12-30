@@ -1,10 +1,11 @@
 [package]
 name="base_core"
-version="0.16.0"
+version="0.17.0"
 edition="2021"
 [lib]
 crate-type=["cdylib","rlib"]
 [dependencies]
+image={version="=0.25.8",default-features=false,features=["png","jpeg","webp"]}
 tree-sitter="0.25.10"
 tree-sitter-javascript="0.25"
 tree-sitter-python="0.25"

@@ -10,6 +10,7 @@ mod physics;
 mod python;
 mod registry;
 mod scene;
+mod sprite;
 mod syntax;
 mod wasm;
 mod web;

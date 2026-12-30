@@ -1,10 +1,20 @@
 //! One renderer per Android rendering thread. Its surface owns an NDK window reference.
 use crate::scene;
 use anyhow::{anyhow, ensure, Result};
+use g::util::DeviceExt;
 use jni::{objects::JObject, sys::jstring, JNIEnv};
 use raw_window_handle::*;
 use std::{cell::RefCell, ffi::c_void, ptr::NonNull};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
 use wgpu as g;
+
+struct Texture {
+    source: Option<Weak<image::RgbaImage>>,
+    binding: g::BindGroup,
+}
 
 #[link(name = "android")]
 extern "C" {
@@ -40,7 +50,10 @@ struct Renderer {
     config: g::SurfaceConfiguration,
     pipeline: g::RenderPipeline,
     buffer: g::Buffer,
-    instances: Vec<[f32; 10]>,
+    instances: Vec<[f32; 14]>,
+    batches: Vec<scene::Batch>,
+    textures: HashMap<usize, Texture>,
+    sampler: g::Sampler,
     accumulator: f64,
 }
 fn allocate(device: &g::Device, size: u64) -> g::Buffer {
@@ -81,9 +94,9 @@ impl Renderer {
                 entry_point: Some("vertex"),
                 compilation_options: Default::default(),
                 buffers: &[g::VertexBufferLayout {
-                    array_stride: 40,
+                    array_stride: 56,
                     step_mode: g::VertexStepMode::Instance,
-                    attributes: &g::vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x3],
+                    attributes: &g::vertex_attr_array![0=>Float32x3,1=>Float32x4,2=>Float32x3,3=>Float32x4],
                 }],
             },
             primitive: Default::default(),
@@ -103,6 +116,7 @@ impl Renderer {
             cache: None,
         });
         let buffer = allocate(&device, 4096);
+        let sampler = device.create_sampler(&g::SamplerDescriptor::default());
         Ok((
             Self {
                 surface,
@@ -112,6 +126,9 @@ impl Renderer {
                 pipeline,
                 buffer,
                 instances: vec![],
+                batches: vec![],
+                textures: HashMap::new(),
+                sampler,
                 accumulator: 0.,
             },
             format!("{:?} • {}", info.backend, info.name),
@@ -155,7 +172,67 @@ impl Renderer {
                 span,
                 center,
                 &mut self.instances,
+                &mut self.batches,
             );
+        }
+        self.textures
+            .retain(|_, t| t.source.as_ref().is_none_or(|src| src.strong_count() > 0));
+        for batch in &self.batches {
+            let std::collections::hash_map::Entry::Vacant(slot) = self.textures.entry(batch.key())
+            else {
+                continue;
+            };
+            let (width, height, pixels) = match &batch.image {
+                Some(img) => (img.width(), img.height(), img.as_raw().as_slice()),
+                None => (1, 1, &[255u8; 4][..]),
+            };
+            let limit = self.device.limits().max_texture_dimension_2d;
+            ensure!(
+                width <= limit && height <= limit,
+                "Размер текстуры {width}×{height} превышает предел GPU {limit}"
+            );
+            let texture = self.device.create_texture_with_data(
+                &self.queue,
+                &g::TextureDescriptor {
+                    label: Some("BASE sprite"),
+                    size: g::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: g::TextureDimension::D2,
+                    format: if self.config.format.is_srgb() {
+                        g::TextureFormat::Rgba8UnormSrgb
+                    } else {
+                        g::TextureFormat::Rgba8Unorm
+                    },
+                    usage: g::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                },
+                g::util::TextureDataOrder::LayerMajor,
+                pixels,
+            );
+            let view = texture.create_view(&Default::default());
+            let binding = self.device.create_bind_group(&g::BindGroupDescriptor {
+                label: None,
+                layout: &self.pipeline.get_bind_group_layout(0),
+                entries: &[
+                    g::BindGroupEntry {
+                        binding: 0,
+                        resource: g::BindingResource::TextureView(&view),
+                    },
+                    g::BindGroupEntry {
+                        binding: 1,
+                        resource: g::BindingResource::Sampler(&self.sampler),
+                    },
+                ],
+            });
+            slot.insert(Texture {
+                source: batch.image.as_ref().map(Arc::downgrade),
+                binding,
+            });
         }
         let frame = match self.surface.get_current_texture() {
             Ok(f) => f,
@@ -203,7 +280,10 @@ impl Renderer {
             });
             pass.set_pipeline(&self.pipeline);
             pass.set_vertex_buffer(0, self.buffer.slice(..));
-            pass.draw(0..6, 0..self.instances.len() as u32);
+            for batch in &self.batches {
+                pass.set_bind_group(0, &self.textures[&batch.key()].binding, &[]);
+                pass.draw(0..6, batch.range.clone());
+            }
         }
         self.queue.submit([encoder.finish()]);
         frame.present();

@@ -25,10 +25,12 @@ pub fn advance(world: &mut World, dt: f64) {
         body.y += body.vy * dt;
     }
     crate::physics::advance(world, dt);
+    crate::sprite::advance(world, dt);
 }
 
 pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
     crate::physics::bind(engine, world);
+    crate::sprite::bind(engine, world);
     let w = world.clone();
     engine.register_fn("create_body", move |x: f64, vx: f64| {
         w.lock()
@@ -152,11 +154,33 @@ pub fn bind(engine: &mut rhai::Engine, world: &Shared) {
 
 // One instance per visible shape. The array stays in Rust and is uploaded directly to the GPU.
 #[cfg(any(target_os = "android", test))]
-pub fn extract(w: &mut World, aspect: f32, span: f32, center: [f32; 2], out: &mut Vec<[f32; 10]>) {
+pub struct Batch {
+    pub image: Option<Arc<image::RgbaImage>>,
+    pub range: std::ops::Range<u32>,
+}
+#[cfg(any(target_os = "android", test))]
+impl Batch {
+    pub fn key(&self) -> usize {
+        self.image
+            .as_ref()
+            .map_or(0, |img| Arc::as_ptr(img) as usize)
+    }
+}
+#[cfg(any(target_os = "android", test))]
+pub fn extract(
+    w: &mut World,
+    aspect: f32,
+    span: f32,
+    center: [f32; 2],
+    out: &mut Vec<[f32; 14]>,
+    batches: &mut Vec<Batch>,
+) {
+    batches.clear();
     out.clear();
     let sx = 2. / span;
     let sy = sx * aspect;
-    for b in w.query::<&Body>().iter(w) {
+    let mut query = w.query::<(&Body, Option<&crate::sprite::Sprite>)>();
+    let mut draw = |b: &Body, sprite: Option<&crate::sprite::Sprite>| {
         let x = (b.x as f32 - center[0]) * sx;
         let y = (b.y as f32 - center[1]) * sy;
         let (sin, cos) = (b.angle as f32).sin_cos();
@@ -166,10 +190,27 @@ pub fn extract(w: &mut World, aspect: f32, span: f32, center: [f32; 2], out: &mu
         let v = [-ry * sin * sx, ry * cos * sy];
         if x.abs() <= 1. + u[0].abs() + v[0].abs() && y.abs() <= 1. + u[1].abs() + v[1].abs() {
             let channel = |shift: u32| ((b.rgb >> shift) & 255) as f32 / 255.;
+            let key = sprite.map_or(0, |s| Arc::as_ptr(&s.image) as usize);
+            let start = out.len() as u32;
+            if let Some(last) = batches.last_mut().filter(|last| last.key() == key) {
+                last.range.end += 1;
+            } else {
+                batches.push(Batch {
+                    image: sprite.map(|s| s.image.clone()),
+                    range: start..start + 1,
+                });
+            }
+            let uv = sprite.map_or([0., 0., 1., 1.], |s| s.uv());
             out.push([
                 x,
                 y,
-                if b.box_shape { 1. } else { 0. },
+                if sprite.is_some() {
+                    2.
+                } else if b.box_shape {
+                    1.
+                } else {
+                    0.
+                },
                 u[0],
                 u[1],
                 v[0],
@@ -177,7 +218,22 @@ pub fn extract(w: &mut World, aspect: f32, span: f32, center: [f32; 2], out: &mu
                 channel(16),
                 channel(8),
                 channel(0),
+                uv[0],
+                uv[1],
+                uv[2],
+                uv[3],
             ]);
+        }
+    };
+    if query.iter(w).any(|(_, s)| s.is_some()) {
+        let mut ordered: Vec<_> = query.iter(w).collect();
+        ordered.sort_by_key(|(_, s)| s.map_or(0, |s| s.layer));
+        for (body, sprite) in ordered {
+            draw(body, sprite)
+        }
+    } else {
+        for (body, sprite) in query.iter(w) {
+            draw(body, sprite)
         }
     }
 }
@@ -197,10 +253,13 @@ mod tests {
         assert!(engine.run("circle(0.0,0.0,0.0,0.0,-1.0,0)").is_err());
         let mut w = w.lock().unwrap();
         let mut data = vec![];
-        extract(&mut w, 2., 8., [0., 0.], &mut data);
-        assert_eq!(data, vec![[0.5, 0., 0., 0.125, 0., 0., 0.25, 1., 0., 0.]]);
+        extract(&mut w, 2., 8., [0., 0.], &mut data, &mut vec![]);
+        assert_eq!(
+            data,
+            vec![[0.5, 0., 0., 0.125, 0., 0., 0.25, 1., 0., 0., 0., 0., 1., 1.]]
+        );
         advance(&mut w, 2.);
-        extract(&mut w, 2., 8., [0., 0.], &mut data);
+        extract(&mut w, 2., 8., [0., 0.], &mut data, &mut vec![]);
         assert!(data.is_empty());
     }
     #[test]
@@ -223,11 +282,11 @@ fn flow_example() {
         .unwrap();
     let mut world = world.lock().unwrap();
     let mut data = vec![];
-    extract(&mut world, 1.6, 24., [0., 0.], &mut data);
+    extract(&mut world, 1.6, 24., [0., 0.], &mut data, &mut vec![]);
     assert_eq!(data.len(), 105);
     let initial = data.clone();
     advance(&mut world, 1. / 60.);
-    extract(&mut world, 1.6, 24., [0., 0.], &mut data);
+    extract(&mut world, 1.6, 24., [0., 0.], &mut data, &mut vec![]);
     assert!(data[0][0] > initial[0][0]);
     assert!(data[15][0] < initial[15][0]);
 }

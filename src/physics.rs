@@ -314,9 +314,9 @@ mod tests {
         engine.run("let b=rectangle(20.0,0.0,1.0,1.0,0.0,0);dynamic_body(b);impulse(b,1.0,0.0);force(b,0.0,2.0);step(1.0);").unwrap();
         let mut w = world.lock().unwrap();
         let mut list = vec![];
-        crate::scene::extract(&mut w, 1., 10., [0., 0.], &mut list);
+        crate::scene::extract(&mut w, 1., 10., [0., 0.], &mut list, &mut vec![]);
         assert!(list.is_empty());
-        crate::scene::extract(&mut w, 1., 10., [21., 1.], &mut list);
+        crate::scene::extract(&mut w, 1., 10., [21., 1.], &mut list, &mut vec![]);
         assert_eq!(list.len(), 1);
         assert!(list[0][0].abs() < 0.01 && list[0][1].abs() < 0.01);
     }

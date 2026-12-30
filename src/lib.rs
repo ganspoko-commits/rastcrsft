@@ -9,7 +9,10 @@ mod patch;
 mod physics;
 mod python;
 mod registry;
+#[cfg(any(test, target_os = "android"))]
+mod render3d;
 mod scene;
+mod space;
 mod sprite;
 mod syntax;
 mod wasm;
@@ -63,6 +66,7 @@ fn prepare_game(
     registry::bind(&mut engine, base);
     assets::bind(&mut engine, resources);
     scene::bind(&mut engine, &world);
+    space::bind(&mut engine, &world);
     design::bind(&mut engine, &world);
     let pointer = game::bind(&mut engine);
     let ast = engine.compile(src).map_err(|e| anyhow::anyhow!("{e}"))?;

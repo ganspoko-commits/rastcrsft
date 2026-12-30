@@ -54,6 +54,7 @@ struct Renderer {
     batches: Vec<scene::Batch>,
     textures: HashMap<usize, Texture>,
     sampler: g::Sampler,
+    space: Option<crate::render3d::Pass>,
     accumulator: f64,
 }
 fn allocate(device: &g::Device, size: u64) -> g::Buffer {
@@ -129,6 +130,7 @@ impl Renderer {
                 batches: vec![],
                 textures: HashMap::new(),
                 sampler,
+                space: None,
                 accumulator: 0.,
             },
             format!("{:?} • {}", info.backend, info.name),
@@ -153,6 +155,7 @@ impl Renderer {
             .unwrap()
             .clone()
             .ok_or_else(|| anyhow!("Запустите проект"))?;
+        let space;
         {
             let mut game = game.lock().unwrap();
             game.sample(input);
@@ -166,8 +169,10 @@ impl Renderer {
                     self.accumulator -= DT;
                 }
             }
+            let mut world = game.world.lock().unwrap();
+            space = crate::space::extract(&mut world);
             scene::extract(
-                &mut game.world.lock().unwrap(),
+                &mut world,
                 width as f32 / height as f32,
                 span,
                 center,
@@ -261,18 +266,39 @@ impl Renderer {
             self.queue.write_buffer(&self.buffer, 0, bytes);
         }
         let mut encoder = self.device.create_command_encoder(&Default::default());
+        if let Some((camera, batches)) = &space {
+            let size = [width, height];
+            let pipeline = self.space.get_or_insert_with(|| {
+                crate::render3d::Pass::new(&self.device, self.config.format, size)
+            });
+            pipeline.draw(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &view,
+                size,
+                camera,
+                batches,
+            )?;
+        } else {
+            self.space = None;
+        }
         {
             let mut pass = encoder.begin_render_pass(&g::RenderPassDescriptor {
                 color_attachments: &[Some(g::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     ops: g::Operations {
-                        load: g::LoadOp::Clear(g::Color {
-                            r: 0.009,
-                            g: 0.018,
-                            b: 0.033,
-                            a: 1.,
-                        }),
+                        load: if space.is_some() {
+                            g::LoadOp::Load
+                        } else {
+                            g::LoadOp::Clear(g::Color {
+                                r: 0.009,
+                                g: 0.018,
+                                b: 0.033,
+                                a: 1.,
+                            })
+                        },
                         store: g::StoreOp::Store,
                     },
                 })],

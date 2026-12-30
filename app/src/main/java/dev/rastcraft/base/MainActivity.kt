@@ -561,7 +561,7 @@ class MainActivity : Activity() {
         }
         action("Сохранить как…") { save { storage.saveAs(project, file) } }
         action("Проверить") { checkSyntax() }
-        action("Сцена 2D") { terminal("scene") }
+        action("Сцена 2D · 3D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
         action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
         action("+ Web") { ask("Новый веб-проект") { terminal("web ${it.trim()}") } }

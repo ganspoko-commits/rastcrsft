@@ -4,7 +4,9 @@ mod design;
 mod gpu;
 mod patch;
 mod physics;
+mod registry;
 mod scene;
+mod wasm;
 use anyhow::{ensure, Result};
 use bevy_ecs::prelude::*;
 use jni::{
@@ -23,7 +25,7 @@ use std::{
 };
 static STOP: AtomicBool = AtomicBool::new(false);
 static LOCK: Mutex<()> = Mutex::new(());
-fn run(src: &str, mut initial: World, resources: assets::Assets) -> Result<String> {
+fn run(src: &str, mut initial: World, resources: assets::Assets, base: &Path) -> Result<String> {
     initial.insert_resource(resources.clone());
     let world = Arc::new(Mutex::new(initial));
     let log = Arc::new(Mutex::new(String::new()));
@@ -41,6 +43,7 @@ fn run(src: &str, mut initial: World, resources: assets::Assets) -> Result<Strin
             o.push('\n')
         }
     });
+    registry::bind(&mut engine, base);
     assets::bind(&mut engine, resources);
     scene::bind(&mut engine, &world);
     design::bind(&mut engine, &world);
@@ -108,7 +111,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     let read = |s: &str| -> Result<String> { Ok(fs::read_to_string(patch::path(&root, s)?)?) };
     match cmd {
         "init" | "open" | "visual" => read(file),
-        cmd if cmd.starts_with("edit.")=>design::action(&root,cmd,data),
+        cmd if cmd.starts_with("edit.") => design::action(&root, cmd, data),
         "save" => {
             patch::write(&patch::path(&root, file)?, data)?;
             Ok("Сохранено".into())
@@ -124,31 +127,49 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             names.sort();
             Ok(names.join("\n"))
         }
-        "asset" => {
-            STOP.store(false,Ordering::Relaxed);
-            assets::project(&root).command(data)
+        "module.import" => registry::install_staged(base, data),
+        "terminal" | "help" | "asset" => {
+            STOP.store(false, Ordering::Relaxed);
+            let line = match cmd {
+                "help" => "help".to_owned(),
+                "asset" => format!("asset {data}"),
+                _ => data.to_owned(),
+            };
+            registry::dispatch(base, &root, &line)
         }
         "lines" => Ok(read(file)?.lines().count().to_string()),
         "run" | "current" => {
             STOP.store(false, Ordering::Relaxed);
-            let mut initial=World::new();
-            let src = if cmd == "run" {
-                let m: serde_json::Value = serde_json::from_str(&read("base.json")?)?;
-                ensure!(m["runtime"] == "rhai", "Поддерживается только Rhai");
-                initial=design::load(&root,&m)?;
-                read(
-                    m["entry"]
-                        .as_str()
-                        .ok_or_else(|| anyhow::anyhow!("Нет entry"))?,
-                )?
+            let manifest: serde_json::Value = if cmd == "run" {
+                serde_json::from_str(&read("base.json")?)?
             } else {
-                ensure!(file.ends_with(".rhai"), "Нужен файл .rhai");
-                read(file)?
+                let runtime = match Path::new(file).extension().and_then(|s| s.to_str()) {
+                    Some("wat" | "wasm") => "wasm",
+                    Some("rhai") => "rhai",
+                    _ => anyhow::bail!("Нужен файл .rhai, .wat или .wasm"),
+                };
+                json!({"runtime":runtime,"entry":file})
             };
-            run(&src,initial,assets::project(&root))
+            let entry = manifest["entry"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("Нет entry"))?;
+            let initial = design::load(&root, &manifest)?;
+            match manifest["runtime"].as_str() {
+                Some("rhai") => run(&read(entry)?, initial, assets::project(&root), base),
+                Some("wasm") => {
+                    let code = wasm::read(&patch::path(&root, entry)?)?;
+                    let export = manifest["export"].as_str().unwrap_or("main");
+                    let args: Vec<i32> = manifest
+                        .get("args")
+                        .map(|a| serde_json::from_value(a.clone()))
+                        .transpose()?
+                        .unwrap_or_default();
+                    wasm::project(&code, initial, export, &args)
+                }
+                _ => anyhow::bail!("Доступны Rhai и Wasm"),
+            }
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),
-        "help" => Ok("projects • project NAME • ls • open PATH • new PATH • save • run • scene • design • visual NAME • asset help • current • stop • lines • preview • apply • undo".into()),
         _ => anyhow::bail!("Неизвестная команда"),
     }
 }

@@ -1,0 +1,1 @@
+{"id":"mathkit","apiVersion":1,"version":"1.0.0","entry":"tools.wat","runtime":"wasm","capabilities":[],"commands":{"square":"square"},"dependencies":{}}

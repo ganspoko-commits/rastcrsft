@@ -24,33 +24,52 @@ internal object Archives {
         return name
     }
 
+    fun stageModule(base: File, input: InputStream): File {
+        val tmp = Files.createTempDirectory(base.toPath(), ".stage-").toFile()
+        try {
+            unpack(tmp, input)
+            val manifest = File(tmp, "manifest.json")
+            require(manifest.isFile && manifest.length() <= 1048576) { "Проверьте manifest.json" }
+            val entry = safe(JSONObject(manifest.readText()).getString("entry"))
+            require(File(tmp, entry).isFile) { "Не найден файл модуля" }
+            return tmp
+        } catch (e: Throwable) {
+            tmp.deleteRecursively()
+            throw e
+        }
+    }
+
+    private fun unpack(tmp: File, input: InputStream) {
+        ZipInputStream(input.buffered()).use { zip ->
+            val buffer = ByteArray(65536)
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                val dest = File(tmp, safe(entry.name.removeSuffix("/")))
+                if (entry.isDirectory) {
+                    require(dest.mkdirs() || dest.isDirectory)
+                } else {
+                    dest.parentFile!!.mkdirs()
+                    require(dest.createNewFile()) { "Повтор файла" }
+                    dest.outputStream().use { out ->
+                        while (true) {
+                            val count = zip.read(buffer)
+                            if (count < 0) break
+                            check(tmp.usableSpace > 32L * 1024 * 1024) { "Недостаточно места" }
+                            out.write(buffer, 0, count)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fun restore(base: File, name: String, input: InputStream): String {
         require('/' !in name)
         val project = File(base, safe(name))
         require(!project.exists()) { "Проект уже существует" }
         val tmp = Files.createTempDirectory(base.toPath(), ".import").toFile()
         try {
-            ZipInputStream(input.buffered()).use { zip ->
-                val buffer = ByteArray(65536)
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    val dest = File(tmp, safe(entry.name.removeSuffix("/")))
-                    if (entry.isDirectory) {
-                        require(dest.mkdirs() || dest.isDirectory)
-                    } else {
-                        dest.parentFile!!.mkdirs()
-                        require(dest.createNewFile()) { "Повтор файла" }
-                        dest.outputStream().use { out ->
-                            while (true) {
-                                val count = zip.read(buffer)
-                                if (count < 0) break
-                                check(tmp.usableSpace > 32L * 1024 * 1024) { "Недостаточно места" }
-                                out.write(buffer, 0, count)
-                            }
-                        }
-                    }
-                }
-            }
+            unpack(tmp, input)
             val manifest = JSONObject(File(tmp, "base.json").readText())
             val entry = safe(manifest.getString("entry"))
             require(File(tmp, entry).isFile) { "Нет точки входа" }

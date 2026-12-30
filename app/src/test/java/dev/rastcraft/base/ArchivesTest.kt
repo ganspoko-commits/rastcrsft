@@ -42,4 +42,21 @@ class ArchivesTest {
             assertTrue(folder.root.list()!!.isEmpty())
         }
     }
+    @Test fun stageAndRejectUnsafeModule() {
+        fun archive(entry: String) = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use {
+                it.putNextEntry(ZipEntry("manifest.json"))
+                it.write("""{"entry":"$entry"}""".toByteArray())
+                it.putNextEntry(ZipEntry("tools.wat"))
+                it.write("(module)".toByteArray())
+            }
+        }.toByteArray().inputStream()
+        assertThrows(IllegalArgumentException::class.java) {
+            Archives.stageModule(folder.root, archive("../tools.wat"))
+        }
+        assertTrue(folder.root.list()!!.isEmpty())
+        val stage = Archives.stageModule(folder.root, archive("tools.wat"))
+        assertTrue(stage.name.startsWith(".stage-"))
+        assertEquals("(module)", File(stage, "tools.wat").readText())
+    }
 }

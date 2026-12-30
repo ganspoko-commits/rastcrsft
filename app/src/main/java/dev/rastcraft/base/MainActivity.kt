@@ -83,6 +83,11 @@ class MainActivity : Activity() {
     }
 
     private fun load(p: String, f: String, init: Boolean = false, after: () -> Unit = {}) {
+        if (f.endsWith(".wasm")) {
+            output.text = "Бинарный Wasm. Открыт манифест. Для запуска нажмите «▶ Проект»."
+            load(p, "base.json", init, after)
+            return
+        }
         if (init && f.isEmpty()) {
             call("init", p = p, f = "base.json") {
                 val entry = runCatching { JSONObject(it).getString("entry") }.getOrDefault("base.json")
@@ -166,7 +171,7 @@ class MainActivity : Activity() {
                     load(project, file)
                 }
             } else output.text = "Сначала сохраните файл"
-            else -> output.text = "Неизвестная команда. Введите help"
+            else -> if (cmd.isNotEmpty()) call("terminal", command.trim())
         }
     }
 
@@ -200,6 +205,7 @@ class MainActivity : Activity() {
         action("Проекты") { call("projects") { list ->
             ask("Открыть или создать\n$list", project) { terminal("project $it") }
         } }
+        action("Модули") { modules() }
         action("Ресурсы") { save { browser() } }
         action("Импорт файла") { if (!importing) save {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -254,6 +260,37 @@ class MainActivity : Activity() {
         val uri = intent?.data ?: return
         if (result != RESULT_OK) return
         val base = File(filesDir, "projects")
+        if (code == 5) {
+            worker.execute {
+                val staged = runCatching {
+                    val folder = contentResolver.openInputStream(uri)!!.use { Archives.stageModule(base, it) }
+                    try {
+                        folder to JSONObject(File(folder, "manifest.json").readText()).toString(2)
+                    } catch (e: Throwable) {
+                        folder.deleteRecursively()
+                        throw e
+                    }
+                }
+                runOnUiThread {
+                    staged.fold({ (folder, summary) ->
+                        if (isDestroyed || isFinishing) {
+                            worker.execute { folder.deleteRecursively() }
+                        } else {
+                            var installing = false
+                            AlertDialog.Builder(this).setTitle("Установка модуля Wasm").setMessage(summary)
+                                .setPositiveButton("Установить") { _, _ ->
+                                    installing = true
+                                    call("module.import", folder.name)
+                                    worker.execute { folder.deleteRecursively() }
+                                }.setNegativeButton("Отмена", null)
+                                .setOnDismissListener {
+                                    if (!installing) worker.execute { folder.deleteRecursively() }
+                                }.show()
+                        }
+                    }) { output.text = it.message }
+                }
+            }
+        }
         if (code == 4) {
             val name = runCatching {
                 val key = android.provider.OpenableColumns.DISPLAY_NAME
@@ -316,6 +353,42 @@ class MainActivity : Activity() {
                 }
                 runOnUiThread { if (!isDestroyed) value.fold(::checkPatch) { output.text = it.message } }
             }
+        }
+    }
+
+    private fun modules() {
+        call("terminal", "module catalog") { text ->
+            val catalog = JSONObject(text)
+            val ids = catalog.keys().asSequence().sorted().toList()
+            val labels = ids.map { id ->
+                val item = catalog.getJSONObject(id)
+                val version = item.getJSONObject("active").getJSONObject("manifest").getString("version")
+                "$id   $version   ·   " + if (item.getBoolean("enabled")) "включён" else "отключён"
+            }
+            AlertDialog.Builder(this).setTitle("Модули BASE • ${ids.size}")
+                .setItems(labels.toTypedArray()) { _, index ->
+                    val id = ids[index]
+                    val item = catalog.getJSONObject(id)
+                    val enabled = item.getBoolean("enabled")
+                    val actions = mutableListOf("Информация", if (enabled) "Отключить" else "Включить", "Удалить")
+                    if (!item.isNull("previous")) actions.add("Откатить версию")
+                    AlertDialog.Builder(this).setTitle(id).setItems(actions.toTypedArray()) { _, i ->
+                        when (i) {
+                            0 -> AlertDialog.Builder(this).setTitle(id).setMessage(item.toString(2))
+                                .setPositiveButton("Закрыть", null).show()
+                            1 -> call("terminal", "module " + (if (enabled) "disable " else "enable ") + id) { modules() }
+                            2 -> AlertDialog.Builder(this).setMessage("Удалить модуль $id и его версии?")
+                                .setPositiveButton("Удалить") { _, _ -> call("terminal", "module remove $id") { modules() } }
+                                .setNegativeButton("Отмена", null).show()
+                            3 -> call("terminal", "module rollback $id") { modules() }
+                        }
+                    }.show()
+                }.setPositiveButton("Установить ZIP") { _, _ ->
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        type = "*/*"
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                    }, 5)
+                }.setNegativeButton("Закрыть", null).show()
         }
     }
 

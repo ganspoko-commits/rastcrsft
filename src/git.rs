@@ -218,7 +218,7 @@ fn update(r: &Repository, root: &Path, name: &str, merge: bool) -> Result<String
         )?;
         return Err(e.into());
     }
-    assets::project(root).clear();
+    assets::invalidate_project(root);
     status(r)
 }
 

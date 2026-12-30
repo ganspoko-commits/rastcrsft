@@ -148,13 +148,30 @@ pub fn relieve_pressure() {
     }
 }
 
+pub fn invalidate_project(root: &Path) {
+    if let Some(active) = CURRENT.lock().unwrap().as_ref().filter(|a| a.root == root) {
+        active.clear();
+    }
+}
+
 pub fn project(root: &Path) -> Assets {
     let mut entry = CURRENT.lock().unwrap();
     if let Some(old) = entry.as_ref() {
         if old.root == root {
             return old.clone();
         }
-        old.clear();
+        // Retire speculative preloads only. A synchronous reader may still
+        // be waiting on a job promoted from the preload queue.
+        let mut state = old.state.lock().unwrap();
+        state.jobs.retain(|_, (priority, job)| {
+            if *priority == i64::MAX {
+                return true;
+            }
+            job.cancel();
+            false
+        });
+        state.cache.clear();
+        state.bytes = 0;
     }
     let budget = fs::read_to_string(root.join(".resource-limit"))
         .ok()
@@ -613,6 +630,21 @@ mod tests {
         assert_eq!(a.read("a", 1, 3)?, b"yz");
         Ok(())
     }
+    #[test]
+    fn project_change_preserves_foreground_read() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let other = tempfile::tempdir()?;
+        fs::write(d.path().join("asset"), "bytes")?;
+        let a = project(d.path());
+        a.state.lock().unwrap().running = true;
+        let pending = a.request("asset", i64::MAX)?;
+        project(other.path());
+        invalidate_project(other.path());
+        a.worker();
+        assert_eq!(&pending.wait()?[..], b"bytes");
+        Ok(())
+    }
+
     #[test]
     fn dedup_priority_and_cancellation() -> Result<()> {
         let dir = tempfile::tempdir()?;

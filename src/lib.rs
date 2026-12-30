@@ -10,6 +10,7 @@ mod python;
 mod registry;
 mod scene;
 mod wasm;
+mod web;
 use anyhow::{ensure, Result};
 use bevy_ecs::prelude::*;
 use jni::{
@@ -60,7 +61,18 @@ fn run(src: &str, mut initial: World, resources: assets::Assets, base: &Path) ->
     *scene::ACTIVE.lock().unwrap() = Some(world);
     Ok(s)
 }
+#[cfg(test)]
 fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Result<String> {
+    dispatch_request(base, project, cmd, file, data, &mut None)
+}
+fn dispatch_request(
+    base: &Path,
+    project: &str,
+    cmd: &str,
+    file: &str,
+    data: &str,
+    web_entry: &mut Option<String>,
+) -> Result<String> {
     if cmd == "memory.trim" {
         assets::relieve_pressure();
         return Ok(String::new());
@@ -77,17 +89,31 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!project.contains('/'), "Имя проекта");
     let root = patch::path(base, project)?;
-    if matches!(cmd, "visual" | "js" | "py") {
+    if matches!(cmd, "visual" | "web" | "js" | "py") {
         ensure!(
             !root.try_exists()?,
             "Проект уже существует. Откройте его через «Проекты»"
         )
     }
-    if matches!(cmd, "init" | "visual" | "js" | "py") && !root.exists() {
+    if matches!(cmd, "init" | "visual" | "web" | "js" | "py") && !root.exists() {
         fs::create_dir_all(base)?;
         let tmp = tempfile::tempdir_in(base)?;
         let js = cmd == "js";
-        let (entry, runtime, source) = if cmd == "py" {
+        let (entry, runtime, source) = if cmd == "web" {
+            patch::write(
+                &tmp.path().join("style.css"),
+                include_str!("../examples/web/style.css"),
+            )?;
+            patch::write(
+                &tmp.path().join("main.js"),
+                include_str!("../examples/web/main.js"),
+            )?;
+            (
+                "index.html",
+                "web",
+                include_str!("../examples/web/index.html"),
+            )
+        } else if cmd == "py" {
             (
                 "main.py",
                 "python",
@@ -135,7 +161,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     patch::recover(&root)?;
     let read = |s: &str| -> Result<String> { Ok(fs::read_to_string(patch::path(&root, s)?)?) };
     match cmd {
-        "init" | "js" | "py" | "open" | "visual" => read(file),
+        "init" | "web" | "js" | "py" | "open" | "visual" => read(file),
         cmd if cmd.starts_with("edit.") => design::action(&root, cmd, data),
         "editor.save" | "editor.copy" => {
             let path = patch::path(&root, file)?;
@@ -198,16 +224,32 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             } else {
                 let runtime = match Path::new(file).extension().and_then(|s| s.to_str()) {
                     Some("wat" | "wasm") => "wasm",
+                    Some("html" | "htm") => "web",
                     Some("py") => "python",
                     Some("js") => "javascript",
                     Some("rhai") => "rhai",
-                    _ => anyhow::bail!("Нужен файл .py, .js, .rhai, .wat или .wasm"),
+                    _ => anyhow::bail!("Нужен файл .html, .py, .js, .rhai, .wat или .wasm"),
                 };
                 json!({"runtime":runtime,"entry":file})
             };
             let entry = manifest["entry"]
                 .as_str()
                 .ok_or_else(|| anyhow::anyhow!("Нет entry"))?;
+            if matches!(
+                manifest["runtime"].as_str(),
+                Some("web" | "html" | "browser")
+            ) {
+                ensure!(
+                    matches!(
+                        Path::new(entry).extension().and_then(|e| e.to_str()),
+                        Some("html" | "htm")
+                    ),
+                    "Вход веб-проекта должен быть HTML"
+                );
+                web::open(base, project, entry)?;
+                *web_entry = Some(entry.to_owned());
+                return Ok(String::new());
+            }
             let initial = design::load(&root, &manifest)?;
             match manifest["runtime"].as_str() {
                 Some("python" | "py") => python::begin(
@@ -235,7 +277,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
                         .unwrap_or_default();
                     wasm::project(&code, initial, export, &args)
                 }
-                _ => anyhow::bail!("Доступны Python, JavaScript, Rhai и Wasm"),
+                _ => anyhow::bail!("Доступны Web, Python, JavaScript, Rhai и Wasm"),
             }
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),
@@ -252,7 +294,11 @@ pub extern "system" fn Java_dev_rastcraft_base_MainActivity_request(
         || -> Result<serde_json::Value> {
             let raw: String = env.get_string(&input)?.into();
             let [base, project, cmd, file, data]: [String; 5] = serde_json::from_str(&raw)?;
-            let value = execute(Path::new(&base), &project, &cmd, &file, &data)?;
+            let mut web = None;
+            let value = dispatch_request(Path::new(&base), &project, &cmd, &file, &data, &mut web)?;
+            if let Some(entry) = web {
+                return Ok(json!({"web":entry}));
+            }
             if matches!(cmd.as_str(), "run" | "current") && python::pending() {
                 Ok(json!({"python":value}))
             } else {

@@ -70,7 +70,12 @@ internal object Archives {
         val tmp = Files.createTempDirectory(base.toPath(), ".import").toFile()
         try {
             unpack(tmp, input)
-            val manifest = JSONObject(File(tmp, "base.json").readText())
+            val config = File(tmp, "base.json")
+            if (!config.exists() && File(tmp, "index.html").isFile) {
+                config.writeText(JSONObject().put("schema", 1).put("name", name).put("id", name)
+                    .put("runtime", "web").put("entry", "index.html").toString(2))
+            }
+            val manifest = JSONObject(config.readText())
             val entry = safe(manifest.getString("entry"))
             require(File(tmp, entry).isFile) { "Нет точки входа" }
             Files.move(tmp.toPath(), project.toPath())

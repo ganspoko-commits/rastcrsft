@@ -31,6 +31,8 @@ class MainActivity : Activity() {
     private var file = "main.rhai"
     private var patch = ""
     private var saved = ""
+    private var webPreview: WebPreview? = null
+    private var launchId = 0L
     private var sceneDialog: Preview? = null
     private var ready = false
     private var changing = false
@@ -38,18 +40,25 @@ class MainActivity : Activity() {
 
     private fun call(cmd: String, data: String = "", p: String = project, f: String = file,
                      success: (String) -> Unit = { output.text = it }) {
-        val locksEditor = cmd in listOf("apply", "undo", "open", "init", "editor.copy", "py", "js", "visual") ||
+        val locksEditor = cmd in listOf("apply", "undo", "open", "init", "editor.copy", "web", "py", "js", "visual") ||
             (cmd == "terminal" && data.startsWith("git "))
         if (locksEditor) {
             changing = true
             editor.isEditable = false
         }
         val input = JSONArray(listOf(filesDir.absolutePath + "/projects", p, cmd, f, data)).toString()
+        if (cmd in listOf("stop", "run", "current")) launchId++
+        if (cmd == "stop") webPreview?.dismiss()
+        val launch = launchId
         val job = Runnable {
+            var webEntry: String? = null
             val result = runCatching {
                 if (cmd == "stop") python?.stop()
                 val response = JSONObject(request(input))
-                if (response.has("python")) {
+                if (response.has("web")) {
+                    webEntry = response.getString("web")
+                    ""
+                } else if (response.has("python")) {
                     val bridge = PythonBridge(this) { sceneRequest(p, "python.api", it) }
                     python = bridge
                     try {
@@ -68,7 +77,17 @@ class MainActivity : Activity() {
                         changing = false
                         editor.isEditable = true
                     }
-                    result.fold(success) {
+                    val entry = webEntry
+                    if (entry != null && result.isSuccess) {
+                        if (launch == launchId && project == p && !isFinishing && webPreview == null) {
+                            runCatching {
+                                webPreview = WebPreview(this, p, entry) { log ->
+                                    webPreview = null
+                                    if (!isDestroyed) output.text = log
+                                }.also { it.show() }
+                            }.onFailure { output.text = "WebView • ${it.message}" }
+                        }
+                    } else result.fold(success) {
                         output.text = it.message
                         if (!ready && f != "base.json") load(p, "base.json")
                         else if (cmd == "open" && p != project && f != "base.json") load(p, "base.json")
@@ -272,7 +291,13 @@ class MainActivity : Activity() {
             }.setNegativeButton("Отмена", null).show()
     }
 
+    override fun onResume() {
+        super.onResume()
+        webPreview?.foreground()
+    }
+
     override fun onPause() {
+        webPreview?.background()
         rememberCaret()
         if (!conflict) persist(false) {}
         super.onPause()
@@ -374,6 +399,9 @@ class MainActivity : Activity() {
             "save" -> save {}
             "asset" -> save { call("asset", arg ?: "stats") }
             "design" -> save { openDesigner() }
+            "web" -> if (!arg.isNullOrBlank()) save {
+                call("web", p = arg, f = "index.html") { load(arg, "index.html") }
+            }
             "py" -> if (!arg.isNullOrBlank()) save {
                 call("py", p = arg, f = "main.py") { load(arg, "main.py") }
             }
@@ -438,6 +466,7 @@ class MainActivity : Activity() {
         action("Сцена 2D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
         action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
+        action("+ Web") { ask("Новый веб-проект") { terminal("web ${it.trim()}") } }
         action("+ Python") { ask("Новый проект Python") { terminal("py ${it.trim()}") } }
         action("+ JavaScript") { ask("Новый проект JavaScript") { terminal("js ${it.trim()}") } }
         action("Стоп") { terminal("stop") }
@@ -754,6 +783,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         python?.stop()
+        webPreview?.dismiss()
         sceneDialog?.dismiss()
         editor.removeCallbacks(autosave)
         editor.release()

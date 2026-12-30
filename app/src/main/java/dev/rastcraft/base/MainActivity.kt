@@ -146,6 +146,9 @@ class MainActivity : Activity() {
             "save" -> save {}
             "asset" -> save { call("asset", arg ?: "stats") }
             "design" -> save { openDesigner() }
+            "js" -> if (!arg.isNullOrBlank()) save {
+                call("js", p = arg, f = "main.js") { load(arg, "main.js") }
+            }
             "visual" -> if (!arg.isNullOrBlank()) save {
                 call("visual", p = arg, f = "main.rhai") {
                     load(arg, "main.rhai", after = { openDesigner() })
@@ -200,6 +203,7 @@ class MainActivity : Activity() {
         action("Сцена 2D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
         action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
+        action("+ JavaScript") { ask("Новый проект JavaScript") { terminal("js ${it.trim()}") } }
         action("Стоп") { terminal("stop") }
         action("Сохранить") { terminal("save") }
         action("Проекты") { call("projects") { list ->

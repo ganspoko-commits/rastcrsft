@@ -2,6 +2,7 @@ mod assets;
 mod design;
 #[cfg(target_os = "android")]
 mod gpu;
+mod javascript;
 mod patch;
 mod physics;
 mod registry;
@@ -69,25 +70,36 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!project.contains('/'), "Имя проекта");
     let root = patch::path(base, project)?;
-    if cmd == "visual" {
+    if matches!(cmd, "visual" | "js") {
         ensure!(
             !root.try_exists()?,
             "Проект уже существует. Откройте его через «Проекты»"
         )
     }
-    if matches!(cmd, "init" | "visual") && !root.exists() {
+    if matches!(cmd, "init" | "visual" | "js") && !root.exists() {
         fs::create_dir_all(base)?;
         let tmp = tempfile::tempdir_in(base)?;
+        let js = cmd == "js";
+        let (entry, runtime, source) = if js {
+            (
+                "main.js",
+                "javascript",
+                include_str!("../examples/javascript/main.js"),
+            )
+        } else {
+            (
+                "main.rhai",
+                "rhai",
+                "let id = create_body(0.0, 3.0);\nstep(2.0);\nprint(position(id));\n",
+            )
+        };
         patch::write(
             &tmp.path().join("base.json"),
             &serde_json::to_string_pretty(
-                &json!({"schema":1,"id":project,"name":project,"entry":"main.rhai","runtime":"rhai","dependencies":{},"modules":[],"permissions":[]}),
+                &json!({"schema":1,"id":project,"name":project,"entry":entry,"runtime":runtime,"dependencies":{},"modules":[],"permissions":[]}),
             )?,
         )?;
-        patch::write(
-            &tmp.path().join("main.rhai"),
-            "let id = create_body(0.0, 3.0);\nstep(2.0);\nprint(position(id));\n",
-        )?;
+        patch::write(&tmp.path().join(entry), source)?;
         if cmd == "visual" {
             let mut manifest: serde_json::Value =
                 serde_json::from_str(&fs::read_to_string(tmp.path().join("base.json"))?)?;
@@ -110,7 +122,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
     patch::recover(&root)?;
     let read = |s: &str| -> Result<String> { Ok(fs::read_to_string(patch::path(&root, s)?)?) };
     match cmd {
-        "init" | "open" | "visual" => read(file),
+        "init" | "js" | "open" | "visual" => read(file),
         cmd if cmd.starts_with("edit.") => design::action(&root, cmd, data),
         "save" => {
             patch::write(&patch::path(&root, file)?, data)?;
@@ -145,8 +157,9 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             } else {
                 let runtime = match Path::new(file).extension().and_then(|s| s.to_str()) {
                     Some("wat" | "wasm") => "wasm",
+                    Some("js") => "javascript",
                     Some("rhai") => "rhai",
-                    _ => anyhow::bail!("Нужен файл .rhai, .wat или .wasm"),
+                    _ => anyhow::bail!("Нужен файл .js, .rhai, .wat или .wasm"),
                 };
                 json!({"runtime":runtime,"entry":file})
             };
@@ -156,6 +169,13 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
             let initial = design::load(&root, &manifest)?;
             match manifest["runtime"].as_str() {
                 Some("rhai") => run(&read(entry)?, initial, assets::project(&root), base),
+                Some("javascript" | "js") => javascript::run(
+                    &read(entry)?,
+                    initial,
+                    assets::project(&root),
+                    &manifest["args"],
+                )
+                .map_err(|e| anyhow::anyhow!("{entry} • {e}")),
                 Some("wasm") => {
                     let code = wasm::read(&patch::path(&root, entry)?)?;
                     let export = manifest["export"].as_str().unwrap_or("main");
@@ -166,7 +186,7 @@ fn execute(base: &Path, project: &str, cmd: &str, file: &str, data: &str) -> Res
                         .unwrap_or_default();
                     wasm::project(&code, initial, export, &args)
                 }
-                _ => anyhow::bail!("Доступны Rhai и Wasm"),
+                _ => anyhow::bail!("Доступны JavaScript, Rhai и Wasm"),
             }
         }
         "preview" | "apply" | "undo" => patch::command(&root, cmd, data),

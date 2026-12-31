@@ -67,7 +67,7 @@ fn blank_project_to_user_game() {
     patch::command(dir, "apply", &input).unwrap();
     let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
     assert!(read("project.godot").contains("res://main.tscn"));
-    assert!(read("main.gd").contains("BaseRust.new()"));
+    assert!(read("main.gd").contains("ClassDB.instantiate(\"BaseRust\")"));
     assert!(read("main.gd").contains("Marshalls.base64_to_raw"));
     assert!(read("main.tscn").contains("res://main.gd"));
     assert!(read("stone.gdshader").contains("shader_type spatial"));

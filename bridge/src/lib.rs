@@ -74,7 +74,10 @@ impl BaseRust {
                 .unwrap_or_else(|_| Err("worker failed".into()))
             {
                 Ok(v) => return PackedFloat32Array::from(v.as_slice()),
-                Err(e) => self.error = e.into(),
+                Err(e) => {
+                    godot_error!("BaseRust::take {}:{}: {}", file!(), line!(), e);
+                    self.error = e.into();
+                }
             }
         }
         PackedFloat32Array::new()

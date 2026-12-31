@@ -57,7 +57,7 @@
 
 ```gdscript
 func calculate():
-    var bridge = BaseRust.new()
+    var bridge = ClassDB.instantiate("BaseRust")
     var data = PackedFloat32Array([0.25, -0.75])
     var code = FileAccess.get_file_as_bytes("res://field.wasm")
     if code.is_empty() or not bridge.submit(data, code, 1.0):

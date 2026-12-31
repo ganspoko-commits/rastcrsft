@@ -99,7 +99,7 @@ func generate():
                 var p=Vector3(x,y-5,z)
                 var d=p.length()-12.0+noise.get_noise_3d(x,y,z)*2.1
                 raw.append(d)
-    var rust=BaseRust.new()
+    var rust=ClassDB.instantiate("BaseRust")
     var code=FileAccess.get_file_as_bytes("res://field.wasm")
     if code.is_empty() or not rust.submit(raw,code,1.0):
         status("Нет field.wasm")

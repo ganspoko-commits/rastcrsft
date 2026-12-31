@@ -16,6 +16,9 @@ func start_project():
     if args.is_empty() or args[0].length() != 64 or not args[0].is_valid_hex_number(false):
         fail("BASE: нет ключа проекта")
         return
+    if not ClassDB.class_exists("BaseRust") or not ClassDB.class_exists("VoxelBuffer"):
+        fail("BASE: недоступно расширение Rust или Voxel Tools. Проверьте журнал.")
+        return
     var path = OS.get_cache_dir().path_join(args[0]+".zip")
     if not ProjectSettings.load_resource_pack(path):
         fail("BASE: не открыт архив проекта " + path)

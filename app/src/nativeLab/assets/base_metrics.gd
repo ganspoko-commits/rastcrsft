@@ -8,6 +8,9 @@ func _ready():
     viewport_id = get_viewport().get_viewport_rid()
     RenderingServer.viewport_set_measure_render_time(viewport_id, true)
     stamp = Time.get_ticks_usec()
+    if not ClassDB.class_exists("BaseRust"):
+        var result = GDExtensionManager.load_extension("res://base_bridge.gdextension")
+        print("[BASE] GDExtension Rust status=",result," loaded=",GDExtensionManager.get_loaded_extensions())
     print("[BASE] ", Engine.get_version_info().string, " renderer=", RenderingServer.get_current_rendering_method(), " BaseRust=", ClassDB.class_exists("BaseRust"), " VoxelBuffer=", ClassDB.class_exists("VoxelBuffer"))
 var previous := 0
 func _process(_delta):

@@ -4,6 +4,10 @@ permissions:
   contents: read
 jobs:
   runtime:
+    strategy:
+      fail-fast: false
+      matrix:
+        vk: ['false', 'true']
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -24,10 +28,17 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           rustup toolchain install 1.89.0 --profile minimal
           rustup override set 1.89.0
+          python3 -m pip install Pillow
           ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash tools/emulator.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: 35
+          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -feature Vulkan
           arch: x86_64
           disable-animations: true
-          script: bash tools/run-emulator.sh
+          script: bash tools/run-emulator.sh ${{ matrix.vk }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: frame-vulkan-${{ matrix.vk }}
+          path: /tmp/scene.png

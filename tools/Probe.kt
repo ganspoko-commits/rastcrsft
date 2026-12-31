@@ -15,7 +15,7 @@ class Probe:Activity(){
             assets.open("probe/$name").use { input->File(dir,name).outputStream().use { input.copyTo(it) } }
         }
         GamePack.build(this,owner)
-        startActivity(Intent(this,GameActivity::class.java).putExtra("world","gles")
+        startActivity(Intent(this,GameActivity::class.java).putExtra("world",if(intent.getBooleanExtra("vk",false)) "vulkan" else "gles")
             .putExtra("slot",LibrarySet.slot(owner)))
         finish()
     }

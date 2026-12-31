@@ -37,9 +37,35 @@ class GamePackTest {
                 assertNotNull(z.getEntry("own.tscn"))
                 assertNull(z.getEntry(".history"))
                 assertNull(z.getEntry("lab/main.tscn"))
-                assertNotNull(z.getEntry("base_user.cfg"))
+                assertNotNull(z.getEntry("project.godot"))
             }
             File(root,"override.so").writeText("")
+            assertThrows(IllegalArgumentException::class.java){build()}
+        } finally {tmp.deleteRecursively()}
+    }
+    @Test fun resolvesUidsAndRejectsBrokenReferences(){
+        val tmp=Files.createTempDirectory("uids").toFile()
+        try {
+            val root=File(tmp,"project").apply { mkdir() }
+            val pack=File(tmp,"game.zip")
+            val config=File(root,"project.godot")
+            val uid="uid://dyr7wqwtxkq62"
+            config.writeText(RuntimeSpec.EMPTY.replace("\"\"","\"$uid\""))
+            fun build()=GamePack.write(root,pack)
+            assertThrows(IllegalArgumentException::class.java){build()}
+            val world=File(root,"world.tscn")
+            world.writeText("[gd_scene format=3 uid=\"$uid\"]")
+            File(root,"world.gd").writeText("extends Node")
+            File(root,"world.gd.uid").writeText("uid://b123")
+            build()
+            ZipFile(pack).use {zip->
+                fun read(path:String)=zip.getInputStream(zip.getEntry(path)).bufferedReader().use {it.readText()}
+                assertEquals(config.readText(),read("project.godot"))
+                val ids=org.json.JSONObject(read("base_uids.json"))
+                assertEquals("res://world.tscn",ids.getString(uid))
+                assertEquals("res://world.gd",ids.getString("uid://b123"))
+            }
+            world.copyTo(File(root,"duplicate.tscn"))
             assertThrows(IllegalArgumentException::class.java){build()}
         } finally {tmp.deleteRecursively()}
     }

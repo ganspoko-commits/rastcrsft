@@ -23,7 +23,22 @@ for i in $(seq 1 75); do
     fi
     adb exec-out run-as "$pkg" cat files/probe.png > /tmp/scene.png
     python3 tools/frame.py /tmp/scene.png
-    exit 0
+    for retry in $(seq 1 15); do
+      if ! adb shell pidof "$pkg:game" >/dev/null; then break; fi
+      sleep 1
+    done
+    adb logcat -c
+    adb shell am start -n "$pkg/.Probe" --ez vk "$1" --ez again true
+    for retry in $(seq 1 40); do
+      sleep 1
+      adb logcat -d -s godot >/tmp/relaunch.log
+      if grep -q 'RELAUNCH PASS' /tmp/relaunch.log; then
+        grep 'RELAUNCH PASS' /tmp/relaunch.log
+        exit 0
+      fi
+    done
+    tail -40 /tmp/relaunch.log
+    exit 1
   fi
 done
 adb exec-out run-as "$pkg" cat files/probe.png > /tmp/scene.png || true

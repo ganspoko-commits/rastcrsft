@@ -11,7 +11,17 @@ class Probe:Activity(){
         val owner="probe"
         val dir=File(filesDir,"projects/$owner")
         dir.mkdirs()
-        for(name in assets.list("probe").orEmpty()){
+        if(intent.getBooleanExtra("again",false)){
+            check(File(dir,"main.tscn").isFile)
+            File(dir,"project.godot").writeText("config_version=5\n[application]\nrun/main_scene=\"uid://dyr7wqwtxkq62\"\n")
+            File(dir,"second.tscn").writeText("""
+                [gd_scene load_steps=2 format=3 uid="uid://dyr7wqwtxkq62"]
+                [ext_resource type="Script" path="res://relaunch.gd" id="1"]
+                [node name="Second" type="Node"]
+                script = ExtResource("1")
+            """.trimIndent())
+            assets.open("relaunch.gd").use { input->File(dir,"relaunch.gd").outputStream().use { input.copyTo(it) } }
+        } else for(name in assets.list("probe").orEmpty()){
             assets.open("probe/$name").use { input->File(dir,name).outputStream().use { input.copyTo(it) } }
         }
         GamePack.build(this,owner)

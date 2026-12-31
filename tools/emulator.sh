@@ -4,10 +4,10 @@ test "${GITHUB_ACTIONS:-}" = true
 rustup target add x86_64-linux-android wasm32-unknown-unknown
 bash tools/build-field.sh examples/rust_field
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
-cargo build --locked --manifest-path bridge/Cargo.toml --target x86_64-linux-android
+cargo build --release --locked --manifest-path bridge/Cargo.toml --target x86_64-linux-android
 dir=app/src/nativeLab/jniLibs/x86_64
 mkdir -p "$dir"
-cp bridge/target/x86_64-linux-android/debug/libbase_bridge.so "$dir/"
+cp bridge/target/x86_64-linux-android/release/libbase_bridge.so "$dir/"
 curl -fL --retry 3 https://github.com/Zylann/godot_voxel/releases/download/v1.7x/GodotVoxelExtension.zip -o "$RUNNER_TEMP/voxel.zip"
 echo "600737572a5e25541ba6f503e842a3717ba19afafa5474510a6ceff995a1d2d8  $RUNNER_TEMP/voxel.zip" | sha256sum -c -
 unzip -p "$RUNNER_TEMP/voxel.zip" addons/zylann.voxel/bin/libvoxel.android.template_release.x86_64.so >"$dir/libvoxel.so"
@@ -18,6 +18,7 @@ cp examples/rust_field/field.wasm app/src/debug/assets/probe/
 sed -i "s/automated = args.has.*/automated = true/" app/src/debug/assets/probe/main.gd
 sed -i '/for i in 12:await get_tree().physics_frame/a\    for frame in 6:await RenderingServer.frame_post_draw\n    get_viewport().get_texture().get_image().save_png("user://probe.png")' app/src/debug/assets/probe/main.gd
 sed -i -E 's/^    assert\((.*)\)$/    if not (\1): push_error("Android self-test assertion failed"); return/' app/src/debug/assets/probe/main.gd
+cp tools/relaunch.gd app/src/debug/assets/
 cp tools/Probe.kt app/src/nativeLab/java/dev/rastcraft/base/
 sed -i '/<application>/a\  <activity android:name=".Probe" android:exported="true"/>' app/src/nativeLab/AndroidManifest.xml
 gradle :app:assembleNativeLabDebug

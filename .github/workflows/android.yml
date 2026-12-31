@@ -22,6 +22,9 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
           rustup target add wasm32-unknown-unknown
           bash tools/build-field.sh examples/rust_field
+          cp examples/rust_field/field.wasm examples/forge/
+          python3 tools/forge.py "$RUNNER_TEMP"
+          BASE_FORGE_PATCH="$RUNNER_TEMP/Forge-0.21.1.json" cargo test --locked --manifest-path patch_android/Cargo.toml -- --ignored
           bash tools/pip.sh
           cargo test --locked --manifest-path patch_android/Cargo.toml
           bash patch.sh
@@ -44,7 +47,9 @@ jobs:
             for lib in base_core godot_android voxel base_bridge base_patch; do
               grep -Fx "lib/arm64-v8a/lib$lib.so" "$RUNNER_TEMP/assets"
             done
-            if grep -E "^assets/(forge/|lab/|volume_lab/|diagnostics/|project.godot$|.godot/|.*\.tscn$|.*base.json$)" "$RUNNER_TEMP/assets"; then exit 1; fi
+            grep -Fx assets/base_host.tscn "$RUNNER_TEMP/assets"
+            grep -Fx assets/.godot/extension_list.cfg "$RUNNER_TEMP/assets"
+            if grep -E "^assets/(forge/|lab/|volume_lab/|diagnostics/|.*base.json$)" "$RUNNER_TEMP/assets"; then exit 1; fi
           done
       - uses: actions/upload-artifact@v4
         with:

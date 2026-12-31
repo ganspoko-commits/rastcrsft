@@ -7,6 +7,7 @@ for i in $(seq 1 60); do
   sleep 2
   adb shell run-as "$pkg" sh -c "'cat files/*.log'" > /tmp/engine.log 2>&1 || true
   adb logcat -d -s godot >>/tmp/engine.log
+  if grep -Eq "SCRIPT ERROR|Unable to setup|cannot open shared object|ERROR:.*GDExtension" /tmp/engine.log; then break; fi
   if grep -q 'Rust + WASM samples: 35594' /tmp/engine.log && grep -q 'BaseRust=true VoxelBuffer=true' /tmp/engine.log && grep -q 'frame_ms=' /tmp/engine.log; then
     tail -25 /tmp/engine.log
     exit 0

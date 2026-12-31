@@ -1,4 +1,4 @@
-# BASE • Native Rust Platform 0.21
+# BASE • Native Rust Platform 0.21.1
 
 В 0.21 см. [запуск пользовательских игр, JSON, Rust/WASM и pip](BASE-API-RU.md). Требования сборки зафиксированы в .github/workflows/android.yml.
 В 0.20 доступны две сборки с общим идентификатором приложения. Для Godot установите NativeLab. См. [отчёт и ограничения](REPORT-0.20.md), [API](BASE-AI.md), [лицензии](THIRD_PARTY_NOTICES.md). Для сборки также нужны Node.js 24 и Python 3.
@@ -7,7 +7,7 @@
 ## Первая проверка на планшете
 
 1. Установите debug APK из артефакта BASE-NativeLab-arm64 или BASE-Lite-arm64 успешной сборки [Actions](https://github.com/ganspoko-commits/rastcrsft/actions). Установка обновления требует той же подписи. Перед переустановкой сохраните проекты в ZIP.
-2. При первом запуске открывается Studio/main.rhai. Нажмите «▶ Проект». Ожидается 6.0.
+2. При первом запуске Studio/main.rhai пуст. Для Godot создайте пустой проект и примените проверочный пакет из BASE-API-RU.md.
 3. Откройте «Правки JSON», вставьте пример из [BASE-AI.md](BASE-AI.md), проверьте тексты, подтвердите. Повторный запуск должен показать 8.0. «Откат» возвращает прежнюю версию.
 4. Экспортируйте ZIP через системный диалог, затем импортируйте под свободным именем. В корне архива нужны base.json и файл entry. Поддерживаются файлы без скрытых сегментов пути. История и пустые каталоги в ZIP не входят.
 
@@ -60,7 +60,8 @@ cargo test --locked
 bash native.sh
 rustup target add wasm32-unknown-unknown
 bash tools/build-field.sh examples/rust_field
-cp examples/rust_field/field.wasm app/src/main/assets/forge/
+cp examples/rust_field/field.wasm examples/forge/
+python3 tools/forge.py /tmp
 bash tools/pip.sh
 bash patch.sh
 bash bridge.sh

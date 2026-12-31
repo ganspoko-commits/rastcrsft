@@ -74,6 +74,14 @@ class MainActivity : Activity() {
                         syncWarning = "Рабочая копия • ${e.message}"
                     }
                 }
+                if(cmd in setOf("init","py","web","js")) {
+                    val root=File(filesDir,"projects")
+                    require('/' !in p)
+                    if(cmd!="init" || !File(root,Archives.safe(p)).exists()){
+                        BlankProject.create(root,p,cmd)
+                        return@runCatching ProjectIO.source(root,p,f).readText()
+                    }
+                }
                 if (cmd=="run") {
                     val base=File(filesDir,"projects")
                     val manifest=JSONObject(ProjectIO.source(base,p,"base.json").readText())
@@ -84,6 +92,9 @@ class MainActivity : Activity() {
                             require(File(base,"$p/project.godot").isFile){"Для старой лаборатории примените Volume-Migration.json. Сохранения остаются в BASE."}
                             godotConfig=RuntimeSpec.config(ProjectIO.source(base,p,entry).readText()).toString()
                         } else godotConfig=manifest.optString("renderer","gles")
+                        if(godotConfig=="vulkan")check(packageManager.hasSystemFeature("android.hardware.vulkan.version")){
+                            "Android не сообщает поддержку Vulkan. Выберите gles в base.json."
+                        }
                         GamePack.build(this,p)
                         return@runCatching "Godot"
                     }
@@ -131,7 +142,7 @@ class MainActivity : Activity() {
                                     .putExtra("world",godotConfig).putExtra("slot",LibrarySet.slot(p)),87)
                             }
 
-                                AlertDialog.Builder(this).setTitle("Доверенный проект • $p")
+                            AlertDialog.Builder(this).setTitle("Доверенный проект • $p")
                                     .setMessage("Сценарии получат права BASE, доступ к проектам, сети и файлам. Запускайте только проверенный код. Графика: ${if(godotConfig=="vulkan") "Vulkan" else "OpenGL ES"}")
                                     .setPositiveButton("Запустить"){_,_->startGame()}
                                     .setNegativeButton("Отмена",null).show()
@@ -828,12 +839,7 @@ class MainActivity : Activity() {
             val owner=raw.trim()
             worker.execute {
                 val result=runCatching {
-                    Archives.importFolder(File(filesDir,"projects"),owner) { dir ->
-                        File(dir,"base.json").writeText(JSONObject().put("schema",2)
-                            .put("name",owner).put("runtime","godot").put("entry","project.godot")
-                            .put("renderer","gles").toString(2))
-                        File(dir,"project.godot").writeText(RuntimeSpec.EMPTY)
-                    }
+                    BlankProject.create(File(filesDir,"projects"),owner,"godot")
                 }
                 runOnUiThread { if(!isDestroyed) result.fold({ path -> save { load(owner,path) {
                     output.text="Пустой проект. Добавьте сцену через JSON и задайте run/main_scene."

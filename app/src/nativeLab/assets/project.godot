@@ -1,0 +1,9 @@
+config_version=5
+[application]
+config/name="BASE Runtime"
+run/main_scene="res://base_host.tscn"
+[autoload]
+BaseRuntimeMetrics="res://base_metrics.gd"
+[rendering]
+renderer/rendering_method.mobile="gl_compatibility"
+renderer/rendering_method="gl_compatibility"

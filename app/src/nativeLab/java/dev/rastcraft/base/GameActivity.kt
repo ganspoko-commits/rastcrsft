@@ -15,7 +15,7 @@ class GameActivity : GodotActivity() {
     override fun getCommandLine(): MutableList<String> {
         val mode=requireNotNull(intent.getStringExtra("world"))
         val vk=mode=="vulkan"
-        val args=mutableListOf("--main-pack",File(cacheDir,"$key.zip").absolutePath,
+        val args=mutableListOf(
             "--log-file",File(filesDir,"$key.log").absolutePath,
             "--rendering-method",if(vk) "mobile" else "gl_compatibility",
             "--rendering-driver",if(vk) "vulkan" else "opengl3","--",key)

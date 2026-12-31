@@ -52,3 +52,26 @@ fn transaction() {
     patch::command(dir, "undo", "").unwrap();
     assert!(a.exists() && b.exists() && !c.exists());
 }
+
+#[test]
+#[ignore = "requires generated Forge-0.21.1.json"]
+fn blank_project_to_user_game() {
+    let path = std::env::var("BASE_FORGE_PATCH").unwrap();
+    let input = std::fs::read_to_string(path).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let initial = "config_version=5\n[application]\nrun/main_scene=\"\"\n";
+    std::fs::write(dir.join("project.godot"), initial).unwrap();
+    patch::command(dir, "preview", &input).unwrap();
+    assert!(!dir.join("main.gd").exists());
+    patch::command(dir, "apply", &input).unwrap();
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    assert!(read("project.godot").contains("res://main.tscn"));
+    assert!(read("main.gd").contains("BaseRust.new()"));
+    assert!(read("main.gd").contains("Marshalls.base64_to_raw"));
+    assert!(read("main.tscn").contains("res://main.gd"));
+    assert!(read("stone.gdshader").contains("shader_type spatial"));
+    patch::command(dir, "undo", "").unwrap();
+    assert_eq!(read("project.godot"), initial);
+    assert!(!dir.join("main.gd").exists());
+}

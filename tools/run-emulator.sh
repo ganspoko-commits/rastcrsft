@@ -8,9 +8,10 @@ for i in $(seq 1 75); do
   sleep 2
   adb shell run-as "$pkg" sh -c "'cat files/*.log'" > /tmp/engine.log 2>&1 || true
   adb logcat -d -s godot >>/tmp/engine.log
-  if grep -q "Vulkan queue" /tmp/engine.log; then break; fi
+  if [ "$(grep -c "Vulkan queue" /tmp/engine.log || true)" -ge 6 ]; then break; fi
   if grep -Eq "BaseRust=false|Android self-test assertion failed|SCRIPT ERROR|Unable to setup|cannot open shared object|ERROR:.*GDExtension" /tmp/engine.log; then break; fi
   if grep -q 'LAB PASS 16 chunks' /tmp/engine.log && grep -q 'Rust + WASM samples: 35594' /tmp/engine.log && grep -q 'BaseRust=true VoxelBuffer=true' /tmp/engine.log && grep -q 'frame_ms=' /tmp/engine.log; then
+    if grep -q "Vulkan queue" /tmp/engine.log; then echo "Vulkan presentation error"; exit 1; fi
     grep -E 'Rust . WASM|\[BASE\]|LAB PASS|SCRIPT ERROR|ERROR:' /tmp/engine.log | tail -50
     if [ "$1" = true ]; then grep -q "renderer=mobile" /tmp/engine.log; else grep -q "renderer=gl_compatibility" /tmp/engine.log; fi
     adb exec-out run-as "$pkg" cat files/probe.png > /tmp/scene.png
@@ -18,6 +19,7 @@ for i in $(seq 1 75); do
     exit 0
   fi
 done
+adb exec-out run-as "$pkg" cat files/probe.png > /tmp/scene.png || true
 cat /tmp/engine.log | tail -160
 adb logcat -d | grep -Ei 'Godot|FATAL|AndroidRuntime|base_bridge|voxel|dev.rastcraft|linker' | tail -200
 exit 1

@@ -4,7 +4,8 @@ config/name="BASE Runtime"
 run/main_scene="res://base_host.tscn"
 [autoload]
 BaseRuntimeMetrics="res://base_metrics.gd"
+[display]
+window/frame_pacing/android/enable_frame_pacing=false
 [rendering]
 renderer/rendering_method.mobile="gl_compatibility"
 renderer/rendering_method="gl_compatibility"
-limits/opengl/max_lights_per_object=4

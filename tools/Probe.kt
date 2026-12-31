@@ -17,8 +17,11 @@ class Probe:Activity(){
             File(dir,"second.tscn").writeText("""
                 [gd_scene load_steps=2 format=3 uid="uid://dyr7wqwtxkq62"]
                 [ext_resource type="Script" path="res://relaunch.gd" id="1"]
+                [ext_resource type="Texture2D" path="res://tile.png" id="2"]
                 [node name="Second" type="Node"]
                 script = ExtResource("1")
+                [node name="Icon" type="Sprite2D" parent="."]
+                texture = ExtResource("2")
             """.trimIndent())
             assets.open("relaunch.gd").use { input->File(dir,"relaunch.gd").outputStream().use { input.copyTo(it) } }
         } else for(name in assets.list("probe").orEmpty()){

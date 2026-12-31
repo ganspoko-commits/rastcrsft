@@ -1,4 +1,4 @@
-# BASE 0.21.2 • Android ARM64 • справочник по Godot, Rust и Python
+# BASE 0.21.3 • Android ARM64 • справочник по Godot, Rust и Python
 
 ## Создание игры с нуля
 
@@ -97,3 +97,16 @@ pip list
 ```
 
 В main.py выполните import colorama и print(colorama.__version__), затем run. Можно перечислить несколько имён через пробел. Доступны имена и точные версии с ==. pip 25.1.1 работает через PyPI, разрешены переносимые Python wheels с зависимостями. Пакеты устанавливаются в приватный каталог по ключу проекта, он не входит в ZIP. Сеть нужна для установки. Это терминал BASE. Нет Bash, root, системных драйверов, сборки C-расширений или установки произвольных APK. Интерпретатор Python общий, отдельные каталоги не являются песочницами.
+
+## Исходные текстуры и аудио с версии 0.21.3
+
+Положите файлы в проект. После изменения запустите проект заново. В .tscn используйте внешние ресурсы Texture2D или AudioStream. Пример для узла с дочерними Sprite2D и AudioStreamPlayer в GDScript:
+
+```gdscript
+func _ready():
+    $Sprite2D.texture = load("res://art/tile.png")
+    $AudioStreamPlayer.stream = load("res://audio/hit.wav")
+    $AudioStreamPlayer.play()
+```
+
+Зарезервирован base_media.gd. Поддерживаются PNG, JPG/JPEG, WebP, WAV, MP3 и Ogg Vorbis. BASE берёт UID из соседнего файла .import и читает исходник без кеша .godot/imported. Параметры сжатия, обработки и зацикливания из редактора не применяются. Обычный load синхронный. Для крупных файлов рассмотрите ResourceLoader.load_threaded_request. Звук загружается из файла целиком.

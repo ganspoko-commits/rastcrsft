@@ -7,6 +7,14 @@ func receive(points, indices, materials):
         callback_ok = bridge.submit(PackedFloat32Array([3]), PackedByteArray(), 2.0)
 
 func _ready():
+    if $Icon.texture == null or $Icon.texture != load("uid://b123"):return
+    for ext in ["png", "jpg", "jpeg", "webp"]:
+        var tex = load("res://tile." + ext)
+        if not tex is Texture2D or tex.get_width() != 7 or tex.get_height() != 5:return
+    for ext in ["wav", "mp3", "ogg"]:
+        var sound = load("res://silence." + ext)
+        if not sound is AudioStream or sound.get_length() < 0.4:return
+    print("MEDIA PASS png jpg jpeg webp wav mp3 ogg")
     bridge = ClassDB.instantiate("BaseRust")
     var field = PackedFloat32Array([1])
     var none = PackedByteArray()

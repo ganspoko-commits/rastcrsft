@@ -33,6 +33,7 @@ for i in $(seq 1 75); do
       sleep 1
       adb logcat -d -s godot >/tmp/relaunch.log
       if grep -q 'RELAUNCH PASS' /tmp/relaunch.log; then
+        grep "MEDIA PASS" /tmp/relaunch.log
         grep 'RELAUNCH PASS' /tmp/relaunch.log
         exit 0
       fi

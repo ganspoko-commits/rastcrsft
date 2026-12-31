@@ -14,6 +14,7 @@ unzip -p "$RUNNER_TEMP/voxel.zip" addons/zylann.voxel/bin/libvoxel.android.templ
 sed -i "s/abiFilters 'arm64-v8a'/abiFilters 'x86_64'/;s@'\*\*/x86_64/\*\*'@'**/arm64-v8a/**'@;/preBuild.dependsOn verifyCore/d" app/build.gradle
 mkdir -p app/src/debug/assets
 cp -r examples/forge app/src/debug/assets/probe
+python3 tools/media_probe.py
 cp examples/rust_field/field.wasm app/src/debug/assets/probe/
 sed -i "s/automated = args.has.*/automated = true/" app/src/debug/assets/probe/main.gd
 sed -i '/for i in 12:await get_tree().physics_frame/a\    for frame in 6:await RenderingServer.frame_post_draw\n    get_viewport().get_texture().get_image().save_png("user://probe.png")' app/src/debug/assets/probe/main.gd

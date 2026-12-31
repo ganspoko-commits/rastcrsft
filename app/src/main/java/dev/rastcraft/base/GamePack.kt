@@ -12,7 +12,8 @@ import java.util.zip.ZipOutputStream
 /** Stream a launch snapshot. Project metadata and user scripts are never rewritten on disk. */
 internal object GamePack {
     private val reserved = setOf("project.binary", "base_metrics.gd", "base_host.gd",
-        "base_host.tscn", "base_uids.json")
+        "base_host.tscn", "base_media.gd", "base_uids.json")
+    private val media = setOf("png","jpg","jpeg","webp","wav","mp3","ogg")
     private val plugins = setOf("so","gdextension","jar","apk","dex","pck","aar")
     private val headerUid = Regex("""(?:^|\s)uid\s*=\s*"(uid://[a-z0-9]+)"""")
     private val sidecarUid = Regex("""uid://[a-z0-9]+""")
@@ -56,9 +57,15 @@ internal object GamePack {
                     "Запрещённый файл в проекте: $name"
                 }
                 if(name=="project.godot")continue
-                val uid=uidOf(f)
+                // Editor remaps point into .godot/imported, absent from runtime snapshots.
+                val source=name.removeSuffix(".import")
+                val raw=source!=name && source.substringAfterLast('.').lowercase() in media
+                val uid=if(raw) f.bufferedReader().useLines { lines ->
+                    lines.map { it.trim() }.takeWhile { !it.startsWith("[") || it=="[remap]" }
+                        .mapNotNull { headerUid.find(it)?.groupValues?.get(1) }.firstOrNull()
+                } else uidOf(f)
                 if(uid!=null){
-                    val target=if(name.endsWith(".uid"))name.removeSuffix(".uid") else name
+                    val target=if(raw)source else if(name.endsWith(".uid"))name.removeSuffix(".uid") else name
                     val path="res://$target"
                     if(target==name || File(dir,target).isFile) {
                         require(!ids.has(uid) || ids.getString(uid)==path){
@@ -67,7 +74,7 @@ internal object GamePack {
                         ids.put(uid,path)
                     }
                 }
-                add(name,f.inputStream())
+                if(!raw) add(name,f.inputStream())
             }
             val path=if(scene.startsWith("uid://"))ids.optString(scene,"") else scene
             require(path.startsWith("res://") && path.endsWith(".tscn")){

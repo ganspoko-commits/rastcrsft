@@ -65,6 +65,17 @@ class GamePackTest {
                 assertEquals("res://world.tscn",ids.getString(uid))
                 assertEquals("res://world.gd",ids.getString("uid://b123"))
             }
+            val meta=File(root,"wall.png.import")
+            meta.writeText("[remap]\nuid=\"uid://c123\"\npath=\"res://.godot/imported/wall.ctex\"")
+            File(root,"wall.png").writeText("raw")
+            build()
+            ZipFile(pack).use {zip->
+                assertNull(zip.getEntry(meta.name))
+                assertNotNull(zip.getEntry("wall.png"))
+                val ids=zip.getInputStream(zip.getEntry("base_uids.json")).bufferedReader().use {org.json.JSONObject(it.readText())}
+                assertEquals("res://wall.png",ids.getString("uid://c123"))
+            }
+            assertTrue(meta.exists())
             world.copyTo(File(root,"duplicate.tscn"))
             assertThrows(IllegalArgumentException::class.java){build()}
         } finally {tmp.deleteRecursively()}

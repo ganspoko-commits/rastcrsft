@@ -40,6 +40,7 @@ func start_project():
     if not ProjectSettings.load_resource_pack(path):
         fail("BASE: не открыт архив проекта " + path)
         return
+    ResourceLoader.add_resource_format_loader(preload("res://base_media.gd").new(), true)
     var index = JSON.parse_string(FileAccess.get_file_as_string("res://base_uids.json"))
     if not index is Dictionary:
         fail("BASE: не прочитан индекс UID")

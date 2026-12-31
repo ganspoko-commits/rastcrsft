@@ -34,6 +34,7 @@ class GameActivity : GodotActivity() {
             val driver=GraphicsProbe.driver()
             stats.appendText("GLES renderer=$driver\n")
             fallback=driver.contains("SwiftShader",ignoreCase=true) &&
+                !driver.contains("ANGLE",ignoreCase=true) &&
                 packageManager.hasSystemFeature("android.hardware.vulkan.version")
             android.util.Log.i("BASE_GPU","driver=$driver fallback=$fallback")
             if(fallback){

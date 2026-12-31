@@ -12,14 +12,15 @@ class GameActivity : GodotActivity() {
     private val key by lazy { requireNotNull(intent.getStringExtra("slot")).also{
         require(it.matches(Regex("[0-9a-f]{64}")))
     } }
+    private var fallback=false
     override fun getCommandLine(): MutableList<String> {
         val mode=requireNotNull(intent.getStringExtra("world"))
-        val vk=mode=="vulkan"
+        val vk=mode=="vulkan" || fallback
         val args=mutableListOf(
             "--log-file",File(filesDir,"$key.log").absolutePath,
             "--rendering-method",if(vk) "mobile" else "gl_compatibility",
             "--rendering-driver",if(vk) "vulkan" else "opengl3","--",key)
-        if(mode!="gles" && !vk){
+        if(mode!="gles" && mode!="vulkan"){
             val cfg=RuntimeSpec.config(mode)
             args.addAll(listOf(cfg.getInt("seed").toString(),cfg.getDouble("cameraDistance").toString(),
                 cfg.getDouble("brushRadius").toString()))
@@ -29,6 +30,17 @@ class GameActivity : GodotActivity() {
     override fun onCreate(state:android.os.Bundle?){
         val stats=File(filesDir,"$key.stats")
         stats.writeText("BASE :game CPU 100% = one logical core\n")
+        if(intent.getStringExtra("world")!="vulkan"){
+            val driver=GraphicsProbe.driver()
+            stats.appendText("GLES renderer=$driver\n")
+            fallback=driver.contains("SwiftShader",ignoreCase=true) &&
+                packageManager.hasSystemFeature("android.hardware.vulkan.version")
+            android.util.Log.i("BASE_GPU","driver=$driver fallback=$fallback")
+            if(fallback){
+                stats.appendText("SwiftShader GLES -> Vulkan\n")
+                android.widget.Toast.makeText(this,"SwiftShader • выбран Vulkan",android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
         var cpu=Process.getElapsedCpuTime()
         var wall=android.os.SystemClock.elapsedRealtime()
         samples.scheduleWithFixedDelay({

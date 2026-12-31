@@ -28,7 +28,7 @@
 {"schema":2,"name":"Forge","runtime":"godot","entry":"project.godot","renderer":"gles"}
 ```
 
-В project.godot укажите run/main_scene="res://main.tscn" в разделе [application]. Поле renderer выбирает gles (OpenGL ES, Compatibility) или vulkan (Mobile). Для Vulkan требуется поддержка драйвера устройства. При сбое верните gles. Автоматическая проверка GPU и восстановление после ошибки запуска ещё не реализованы.
+В project.godot укажите run/main_scene="res://main.tscn" в разделе [application]. Поле renderer выбирает gles (OpenGL ES, Compatibility) или vulkan (Mobile). Для Vulkan требуется поддержка драйвера устройства. При сбое верните gles. При запуске GLES BASE проверяет драйвер. Если обнаружен SwiftShader и Android сообщает о поддержке Vulkan, BASE переключает запуск на Vulkan из-за ошибок компиляции шейдеров GLES на этом драйвере. Исходный base.json не меняется. Фактический режим записывается в журнал. Автоматического восстановления после падения нет.
 
 Перед запуском BASE синхронизирует связанную папку и потоково упаковывает видимые файлы в ZIP в кеше. Движок читает res:// из снимка. Поддерживаются исходники .gd, .tscn, .tres, .gdshader и project.godot. Нет импорта редактора Godot, сканирования class_name или автоматической генерации .godot/imported. Используйте явные пути, preload и загрузчики исходных данных. Скрытые каталоги и ссылки пропускаются. Сторонние .so, .gdextension, .jar, .dex, .apk, .aar, .pck и project.binary не допускаются. Для сохранений используйте user:// и префикс OS.get_cmdline_user_args()[0] (ключ каталога проекта). При переименовании каталога ключ меняется. ZIP исходников не включает сохранения.
 

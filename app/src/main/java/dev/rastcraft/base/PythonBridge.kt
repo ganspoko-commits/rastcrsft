@@ -48,7 +48,21 @@ class PythonBridge(private val activity: Activity, private val api: (String) -> 
 
     fun readLine(message: String): String? = prompt(message, false)
 
-    fun execute(payload: String): String {
+    private fun packages(owner:String)=java.io.File(activity.filesDir,"pip/"+LibrarySet.slot(owner)).absolutePath
+
+    fun pip(owner:String, command:String):String{
+        if(command.trim()!="list") check(prompt("pip $command\nПакеты с PyPI будут доступны проекту $owner. Запускайте только доверенный код.",true)!=null)
+        val wheel=java.io.File(activity.filesDir,"pip-25.1.1.whl")
+        if(!wheel.exists()){
+            val tmp=java.io.File.createTempFile("pip",".tmp",activity.filesDir)
+            activity.assets.open("pip.whl").use { input->tmp.outputStream().use { input.copyTo(it) } }
+            check(tmp.renameTo(wheel))
+        }
+        if(!Python.isStarted()) Python.start(AndroidPlatform(activity.applicationContext))
+        return Python.getInstance().getModule("base_pip").callAttr("run",wheel.absolutePath,packages(owner),command).toString()
+    }
+
+    fun execute(payload: String,owner:String): String {
         val entry = JSONObject(payload).getString("entry")
         check(prompt("$entry\nКод получает права BASE, доступ к интернету, проектам и разрешённым документам Android. Запускайте только доверенные файлы.", true) != null) {
             "Запуск отменён"
@@ -56,7 +70,7 @@ class PythonBridge(private val activity: Activity, private val api: (String) -> 
         if (!Python.isStarted()) Python.start(AndroidPlatform(activity.applicationContext))
         check(!stopped) { "Остановлено" }
         val module = Python.getInstance().getModule("base_runner")
-        val response = JSONObject(module.callAttr("execute", payload, this).toString())
+        val response = JSONObject(module.callAttr("execute", payload, this,packages(owner)).toString())
         check(!stopped) { "Остановлено" }
         if (response.has("error")) error(response.getString("error"))
         return response.getString("ok")

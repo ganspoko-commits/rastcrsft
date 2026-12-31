@@ -6,7 +6,7 @@ internal class CommandHistory(raw: String?) {
         val safe = listOf("help","projects","ls","check","lines","run","current","save",
             "scene","design","stop","runtime","asset stats","module list","git status",
             "git log","git diff","git diff --cached","git branch","git help")
-        val commands = safe + listOf("history","project ","open ","new ","web ","js ","py ",
+        val commands = safe + listOf("history","godot","pip install ","pip list","project ","open ","new ","web ","js ","py ",
             "visual ","preview","apply","undo","module info ","module install ","module play ",
             "asset read ","asset load ","asset sha256 ","wasm ","git add ","git commit ",
             "git switch ","git merge ","git init","git clone ","git fetch","git pull","git push")

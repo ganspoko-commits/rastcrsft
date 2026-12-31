@@ -40,6 +40,8 @@ struct Item {
     file: String,
     create: Option<String>,
     edits: Option<Vec<Edit>>,
+    delete: Option<bool>,
+    rename: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -81,11 +83,41 @@ fn plan(root: &Path, input: &str) -> Result<Plan> {
         file,
         create,
         edits,
+        delete,
+        rename,
     } in items
     {
         ensure!(!result.iter().any(|c| c.file == file), "Повтор {file}");
         let p = path(root, &file)?;
         let before = read(&p)?;
+        if delete.is_some() || rename.is_some() {
+            ensure!(
+                create.is_none()
+                    && edits.is_none()
+                    && before.is_some()
+                    && ((delete == Some(true) && rename.is_none())
+                        || (delete.is_none() && rename.is_some())),
+                "Конфликт операции {file}"
+            );
+            ensure!(file != "base.json", "Манифест обязателен");
+            if let Some(to) = rename {
+                ensure!(
+                    !path(root, &to)?.try_exists()? && !result.iter().any(|c| c.file == to),
+                    "Занято {to}"
+                );
+                result.push(Change {
+                    file: to,
+                    before: None,
+                    after: before.clone(),
+                });
+            }
+            result.push(Change {
+                file,
+                before,
+                after: None,
+            });
+            continue;
+        }
         let after = match (create, edits, &before) {
             (Some(s), None, None) => s,
             (None, Some(edits), Some(src)) if !edits.is_empty() => {

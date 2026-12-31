@@ -74,13 +74,15 @@ internal object Archives {
         try {
             populate(tmp)
             val config = File(tmp, "base.json")
+            if (!config.exists() && File(tmp,"project.godot").isFile)
+                config.writeText(JSONObject().put("schema",2).put("runtime","godot").put("entry","project.godot").put("name",name).toString())
             if (!config.exists() && File(tmp, "index.html").isFile) {
                 config.writeText(JSONObject().put("schema", 1).put("name", name).put("id", name)
                     .put("runtime", "web").put("entry", "index.html").toString(2))
             }
             val manifest = JSONObject(config.readText())
             val entry = RuntimeSpec.entry(manifest)
-            if (manifest.optString("runtime")=="godot") RuntimeSpec.config(File(tmp, entry).readText())
+            if (manifest.optString("runtime")=="godot" && entry=="world.json") RuntimeSpec.config(File(tmp, entry).readText())
             require(File(tmp, entry).isFile) { "Нет точки входа" }
             Files.move(tmp.toPath(), project.toPath())
             return entry

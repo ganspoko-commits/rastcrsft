@@ -5,6 +5,10 @@ import org.json.JSONObject
 internal object RuntimeSpec {
     fun entry(m: JSONObject): String {
         if (m.optString("runtime") != "godot") return Archives.safe(m.getString("entry"))
+        if(m.optString("entry")=="project.godot"){
+            require(m.getInt("schema")==2 && m.optString("renderer","gles") in setOf("gles","vulkan"))
+            return "project.godot"
+        }
         require(m.getInt("schema")==2 && m.getString("id")=="nw_volume_lab" &&
             m.getString("entry")=="res://lab/main.tscn" && m.getString("config")=="world.json" &&
             m.getInt("saveFormat")==1) { "Неизвестный встроенный проект Godot" }

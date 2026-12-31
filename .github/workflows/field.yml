@@ -1,0 +1,20 @@
+name: Build Godot field WASM
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  field:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          rustup toolchain install 1.89.0 --profile minimal --target wasm32-unknown-unknown
+          rustup override set 1.89.0
+          bash tools/build-field.sh examples/rust_field
+      - uses: actions/upload-artifact@v4
+        with:
+          name: field-wasm
+          path: examples/rust_field/field.wasm

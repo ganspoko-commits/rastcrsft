@@ -16,9 +16,10 @@ import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     companion object {
-        init { System.loadLibrary("base_core") }
+        init { System.loadLibrary("base_core"); System.loadLibrary("base_patch") }
         private val worker = Executors.newSingleThreadExecutor()
     }
+    private external fun patchCommand(root:String, cmd:String, data:String):String
     private external fun request(input: String): String
     private external fun importResource(input: String, fd: Int): String
     private external fun importProgress(): Long
@@ -62,6 +63,7 @@ class MainActivity : Activity() {
             var godotConfig:String?=null
             var syncWarning: String? = null
             val result = runCatching {
+                if(cmd=="pip") return@runCatching PythonBridge(this){error("pip")}.pip(p,data)
                 if (cmd == "stop") python?.stop()
                 if (cmd in listOf("init","open","run","current","edit.start","preview","apply","undo","ls") ||
                     (cmd == "asset" && data.startsWith("ls "))) {
@@ -78,12 +80,21 @@ class MainActivity : Activity() {
                     if(manifest.optString("runtime")=="godot") {
                         check(BuildConfig.FLAVOR=="nativeLab") { "Нужна другая сборка BASE · Native Lab" }
                         val config=ProjectIO.source(base,p,RuntimeSpec.entry(manifest))
+                        if(config.name=="project.godot"){
+                            GamePack.build(this,p)
+                            godotConfig=manifest.optString("renderer","gles")
+                            return@runCatching "Godot"
+                        }
                         require(config.length()<=4096)
                         godotConfig=RuntimeSpec.config(config.readText()).toString()
                         return@runCatching "Godot 4 · запуск"
                     }
                 }
-                val response = JSONObject(request(input))
+                val response = if(cmd in listOf("preview","apply","undo")){
+                    require('/' !in p)
+                    val root=File(File(filesDir,"projects"),Archives.safe(p))
+                    JSONObject(patchCommand(root.absolutePath,cmd,data))
+                } else JSONObject(request(input))
                 if (!response.has("error") && (cmd in listOf("apply","undo","editor.copy") ||
                     (cmd == "terminal" && data.startsWith("git ")))) {
                     runCatching { storage.sync(p, if (cmd == "editor.copy") f else null, true) }
@@ -97,7 +108,7 @@ class MainActivity : Activity() {
                     val bridge = PythonBridge(this) { sceneRequest(p, "python.api", it) }
                     python = bridge
                     try {
-                        val log = bridge.execute(response.getString("python"))
+                        val log = bridge.execute(response.getString("python"),p)
                         sceneRequest(p, "python.end", "commit")
                         log
                     } finally {
@@ -115,9 +126,18 @@ class MainActivity : Activity() {
                     val entry = webEntry
                     if (godotConfig!=null && result.isSuccess) {
                         if (launch==launchId && p==project && !isFinishing) {
-                            output.text="Godot 4 · запуск Volume Lab"
-                            startActivityForResult(Intent().setClassName(this,"dev.rastcraft.base.GameActivity")
-                                .putExtra("world",godotConfig).putExtra("slot",LibrarySet.slot(p)), 87)
+                            fun startGame(){
+                                if(launch!=launchId || project!=p || isFinishing)return
+                                output.text="Godot 4 · $p"
+                                startActivityForResult(Intent().setClassName(this,"dev.rastcraft.base.GameActivity")
+                                    .putExtra("world",godotConfig).putExtra("slot",LibrarySet.slot(p)),87)
+                            }
+                            if(godotConfig in setOf("gles","vulkan"))
+                                AlertDialog.Builder(this).setTitle("Доверенный проект • $p")
+                                    .setMessage("Сценарии получат права BASE, доступ к проектам, сети и файлам. Запускайте только проверенный код. Графика: $godotConfig")
+                                    .setPositiveButton("Запустить"){_,_->startGame()}
+                                    .setNegativeButton("Отмена",null).show()
+                            else startGame()
                         }
                     } else if (entry != null && result.isSuccess) {
                         if (launch == launchId && project == p && !isFinishing && webPreview == null) {
@@ -504,6 +524,8 @@ class MainActivity : Activity() {
         val parts = command.trim().split(Regex("\\s+"), limit = 2)
         val arg = parts.getOrNull(1)
         when (val cmd = parts.first()) {
+            "godot" -> save { createSample("forge") }
+            "pip" -> save { call("pip",arg.orEmpty()) }
             "check" -> checkSyntax()
             "history" -> history()
             "git" -> gitCommand(arg?.trim().orEmpty())
@@ -546,7 +568,7 @@ class MainActivity : Activity() {
                 call(cmd, patch) {
                     output.text = it
                     ready = false
-                    load(project, destination)
+                    load(project, if(File(filesDir,"projects/$project/$destination").exists()) destination else "base.json")
                 }
             } else output.text = "Сначала сохраните файл"
             else -> if (cmd.isNotEmpty()) call("terminal", command.trim())
@@ -584,6 +606,7 @@ class MainActivity : Activity() {
         action("Сцена 2D · 3D") { terminal("scene") }
         action("Конструктор") { terminal("design") }
         action("+ Сцена") { ask("Новый визуальный проект") { terminal("visual ${it.trim()}") } }
+        if(BuildConfig.FLAVOR=="nativeLab") action("+ Godot") { terminal("godot") }
         action("+ Web") { ask("Новый веб-проект") { terminal("web ${it.trim()}") } }
         action("+ Python") { ask("Новый проект Python") { terminal("py ${it.trim()}") } }
         action("+ JavaScript") { ask("Новый проект JavaScript") { terminal("js ${it.trim()}") } }
@@ -791,7 +814,7 @@ class MainActivity : Activity() {
     }
 
     private fun createSample(source:String) {
-        ask("Имя нового проекта", if (source=="volume_lab") "VolumeLab" else "WebCheck") { raw ->
+        ask("Имя нового проекта", when(source){"volume_lab"->"VolumeLab";"forge"->"Forge";else->"WebCheck"}) { raw ->
             val owner=raw.trim()
             worker.execute {
                 val result=runCatching {

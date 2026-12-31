@@ -258,7 +258,13 @@ internal class StoragePanel(
     fun menu(owner: String, path: String) {
         val tree = folder
         val items = mutableListOf<Pair<String, () -> Unit>>()
-        if (runCatching { JSONObject(ProjectIO.source(base,owner,"base.json").readText()).optString("runtime")=="godot" }.getOrDefault(false)) {
+        val log=File(host.filesDir,LibrarySet.slot(owner)+".log")
+        if(log.isFile) items += "Экспорт журнала Godot…" to {
+            chooseFile("$owner.log"){uri->task("Журнал",{
+                log.inputStream().use { input-> resolver.output(uri).use { input.copyTo(it) } }
+            }){report("Журнал экспортирован")}}
+        }
+        if (runCatching { JSONObject(ProjectIO.source(base,owner,"base.json").readText()).optString("id")=="nw_volume_lab" }.getOrDefault(false)) {
             items += "Экспорт мира Volume Lab…" to {
                 chooseFile("$owner.bvl") { uri ->
                     task("Экспорт мира", {

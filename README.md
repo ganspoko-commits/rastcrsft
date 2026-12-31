@@ -1,5 +1,6 @@
-# BASE • Native Rust Platform 0.20
+# BASE • Native Rust Platform 0.21
 
+В 0.21 см. [запуск пользовательских игр, JSON, Rust/WASM и pip](BASE-API-RU.md). Требования сборки зафиксированы в .github/workflows/android.yml.
 В 0.20 доступны две сборки с общим идентификатором приложения. Для Godot установите NativeLab. См. [отчёт и ограничения](REPORT-0.20.md), [API](BASE-AI.md), [лицензии](THIRD_PARTY_NOTICES.md). Для сборки также нужны Node.js 24 и Python 3.
 Экспериментальная автономная IDE для Android ARM64, API 28+. Новый код написан отдельно от Base 2.2. Старый APK и его ресурсы в проект не входят.
 
@@ -57,6 +58,12 @@ rustup toolchain install 1.89.0 --profile minimal --target aarch64-linux-android
 rustup override set 1.89.0
 cargo test --locked
 bash native.sh
+rustup target add wasm32-unknown-unknown
+bash tools/build-field.sh examples/rust_field
+cp examples/rust_field/field.wasm app/src/main/assets/forge/
+bash tools/pip.sh
+bash patch.sh
+bash bridge.sh
 (cd tools/web && npm ci --ignore-scripts && TZ=UTC node build.mjs && cmp catalog.json dist/catalog.json)
 curl -fL https://github.com/Zylann/godot_voxel/releases/download/v1.7x/GodotVoxelExtension.zip -o /tmp/voxel.zip
 python3 tools/prepare.py /tmp/voxel.zip

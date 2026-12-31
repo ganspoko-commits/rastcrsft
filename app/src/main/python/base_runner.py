@@ -35,7 +35,7 @@ class Input(io.TextIOBase):
         return text
 
 
-def execute(payload, bridge):
+def execute(payload, bridge, packages=None):
     config = json.loads(payload)
     name = config["entry"]
     base = types.ModuleType("base")
@@ -60,6 +60,9 @@ def execute(payload, bridge):
             raise KeyboardInterrupt("Остановлено")
         return trace
 
+    old_path = sys.path[:]
+    if packages:
+        sys.path.insert(0, packages)
     previous = sys.gettrace(), sys.stdin, sys.argv, sys.modules.get("base")
     try:
         sys.modules["base"] = base
@@ -74,6 +77,11 @@ def execute(payload, bridge):
         return json.dumps({"error": output.getvalue() + traceback.format_exc()})
     finally:
         sys.settrace(previous[0])
+        sys.path[:] = old_path
+        if packages:
+            for key, module in list(sys.modules.items()):
+                if str(getattr(module, "__file__", "")).startswith(packages + "/"):
+                    sys.modules.pop(key, None)
         sys.stdin, sys.argv = previous[1:3]
         if previous[3] is None:
             sys.modules.pop("base", None)

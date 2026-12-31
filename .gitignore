@@ -8,3 +8,10 @@ jniLibs/
 /app/src/main/assets/packages/
 /tools/web/node_modules/
 /tools/web/dist/
+/bridge/target/
+/examples/rust_field/target/
+/patch_android/target/
+/app/src/main/assets/pip.whl
+__pycache__/
+/examples/rust_field/field.wasm
+/app/src/main/assets/forge/field.wasm

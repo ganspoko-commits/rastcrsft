@@ -1,0 +1,4 @@
+set -eu
+dest=app/src/main/assets/pip.whl
+curl -fL --retry 3 https://files.pythonhosted.org/packages/29/a2/d40fb2460e883eca5199c62cfc2463fd261f760556ae6290f88488c362c0/pip-25.1.1-py3-none-any.whl -o "$dest"
+echo "2913a38a2abf4ea6b64ab507bd9e967f3b53dc1ede74b01b0931e1ce548751af  $dest" | sha256sum -c -

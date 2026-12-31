@@ -47,7 +47,8 @@ func _ready():
         return
     var sun=DirectionalLight3D.new()
     sun.rotation_degrees=Vector3(-50,-32,0)
-    sun.shadow_enabled=true
+    var compact = RenderingServer.get_current_rendering_method()=="gl_compatibility"
+    sun.shadow_enabled=not compact
     add_child(sun)
     var environment=Environment.new()
     environment.background_mode=Environment.BG_COLOR
@@ -70,6 +71,8 @@ func _ready():
     model.mesh.height=shape.height
     model.material_override=StandardMaterial3D.new()
     model.material_override.albedo_color=Color("#22e1c2")
+    if compact:
+        model.material_override.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
     player.add_child(model)
     player.collision_layer=2
     player.collision_mask=1
@@ -77,6 +80,10 @@ func _ready():
     add_child(player)
     player.position=Vector3(0,1.0,8.0)
     stone.shader=load("res://stone.gdshader")
+    if compact:
+        var source = stone.shader.code
+        stone.shader = Shader.new()
+        stone.shader.code = source.replace("shader_type spatial;", "shader_type spatial;\nrender_mode unshaded;").replace("ROUGHNESS=0.78;", "ALBEDO *= 0.53 + 0.47 * max(dot(NORMAL, normalize(vec3(0.35,0.65,0.72))),0.0);")
     field.create(DIMS.x,DIMS.y,DIMS.z)
     if not restore():
         if not await generate():return

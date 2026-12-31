@@ -7,7 +7,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        vk: ['false', 'true']
+        include:
+          - {vk: 'false', gpu: swiftshader}
+          - {vk: 'false', gpu: lavapipe}
+          - {vk: 'true', gpu: lavapipe}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -33,12 +36,12 @@ jobs:
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          emulator-options: -no-window -gpu swiftshader -no-snapshot -noaudio -no-boot-anim -feature Vulkan
+          emulator-options: -no-window -gpu ${{ matrix.gpu }} -no-snapshot -noaudio -no-boot-anim -feature Vulkan
           arch: x86_64
           disable-animations: true
           script: bash tools/run-emulator.sh ${{ matrix.vk }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: frame-vulkan-${{ matrix.vk }}
+          name: frame-${{ matrix.gpu }}-vulkan-${{ matrix.vk }}
           path: /tmp/scene.png

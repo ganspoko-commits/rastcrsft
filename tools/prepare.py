@@ -17,7 +17,6 @@ for m in json.loads(catalog)['modules']:
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         if sum(i.file_size for i in z.infolist())!=m['unpackedBytes']: raise ValueError(m['id'])
         z.extractall(out/m['id']/m['version'])
-shutil.copytree(base/'examples/volume_lab',assets/'volume_lab',dirs_exist_ok=True)
 zip_path=pathlib.Path(sys.argv[1])
 verify(zip_path.read_bytes(),'600737572a5e25541ba6f503e842a3717ba19afafa5474510a6ceff995a1d2d8')
 with zipfile.ZipFile(zip_path) as z:

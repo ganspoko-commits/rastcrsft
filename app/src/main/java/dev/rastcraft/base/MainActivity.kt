@@ -79,15 +79,13 @@ class MainActivity : Activity() {
                     val manifest=JSONObject(ProjectIO.source(base,p,"base.json").readText())
                     if(manifest.optString("runtime")=="godot") {
                         check(BuildConfig.FLAVOR=="nativeLab") { "Нужна другая сборка BASE · Native Lab" }
-                        val config=ProjectIO.source(base,p,RuntimeSpec.entry(manifest))
-                        if(config.name=="project.godot"){
-                            GamePack.build(this,p)
-                            godotConfig=manifest.optString("renderer","gles")
-                            return@runCatching "Godot"
-                        }
-                        require(config.length()<=4096)
-                        godotConfig=RuntimeSpec.config(config.readText()).toString()
-                        return@runCatching "Godot 4 · запуск"
+                        val entry=RuntimeSpec.entry(manifest)
+                        if(entry=="world.json"){
+                            require(File(base,"$p/project.godot").isFile){"Для старой лаборатории примените Volume-Migration.json. Сохранения остаются в BASE."}
+                            godotConfig=RuntimeSpec.config(ProjectIO.source(base,p,entry).readText()).toString()
+                        } else godotConfig=manifest.optString("renderer","gles")
+                        GamePack.build(this,p)
+                        return@runCatching "Godot"
                     }
                 }
                 val response = if(cmd in listOf("preview","apply","undo")){
@@ -132,12 +130,12 @@ class MainActivity : Activity() {
                                 startActivityForResult(Intent().setClassName(this,"dev.rastcraft.base.GameActivity")
                                     .putExtra("world",godotConfig).putExtra("slot",LibrarySet.slot(p)),87)
                             }
-                            if(godotConfig in setOf("gles","vulkan"))
+
                                 AlertDialog.Builder(this).setTitle("Доверенный проект • $p")
-                                    .setMessage("Сценарии получат права BASE, доступ к проектам, сети и файлам. Запускайте только проверенный код. Графика: $godotConfig")
+                                    .setMessage("Сценарии получат права BASE, доступ к проектам, сети и файлам. Запускайте только проверенный код. Графика: ${if(godotConfig=="vulkan") "Vulkan" else "OpenGL ES"}")
                                     .setPositiveButton("Запустить"){_,_->startGame()}
                                     .setNegativeButton("Отмена",null).show()
-                            else startGame()
+
                         }
                     } else if (entry != null && result.isSuccess) {
                         if (launch == launchId && project == p && !isFinishing && webPreview == null) {
@@ -524,7 +522,7 @@ class MainActivity : Activity() {
         val parts = command.trim().split(Regex("\\s+"), limit = 2)
         val arg = parts.getOrNull(1)
         when (val cmd = parts.first()) {
-            "godot" -> save { createSample("forge") }
+            "godot" -> save { createGodot() }
             "pip" -> save { call("pip",arg.orEmpty()) }
             "check" -> checkSyntax()
             "history" -> history()
@@ -705,7 +703,18 @@ class MainActivity : Activity() {
     override fun onActivityResult(code: Int, result: Int, intent: Intent?) {
         super.onActivityResult(code, result, intent)
         if (code==87) {
-            output.text=if(result==RESULT_OK) "Godot · завершено" else "Процесс игры завершён без подтверждения"
+            val owner=project
+            val status=if(result==RESULT_OK) "Godot · завершено" else "Игра завершилась без подтверждения"
+            worker.execute {
+                val log=File(filesDir,LibrarySet.slot(owner)+".log")
+                val tail=runCatching { java.io.RandomAccessFile(log,"r").use { input ->
+                    val bytes=ByteArray(minOf(input.length(),16384L).toInt())
+                    input.seek(input.length()-bytes.size)
+                    input.readFully(bytes)
+                    String(bytes,Charsets.UTF_8)
+                }}.getOrDefault("Нет журнала Godot")
+                runOnUiThread { if(!isDestroyed && project==owner)output.text=status+"\n"+tail }
+            }
             return
         }
         if (storage.result(code, result, intent, project)) return
@@ -813,33 +822,33 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun createSample(source:String) {
-        ask("Имя нового проекта", when(source){"volume_lab"->"VolumeLab";"forge"->"Forge";else->"WebCheck"}) { raw ->
+    private fun createGodot() {
+        if(BuildConfig.FLAVOR!="nativeLab"){output.text="Нужна сборка NativeLab";return}
+        ask("Имя пустого проекта Godot") { raw ->
             val owner=raw.trim()
             worker.execute {
                 val result=runCatching {
                     Archives.importFolder(File(filesDir,"projects"),owner) { dir ->
-                        for (name in assets.list(source).orEmpty()) {
-                            assets.open("$source/$name").use { input ->
-                                File(dir,name).outputStream().use { input.copyTo(it) }
-                            }
-                        }
-                        if (source=="diagnostics") File(dir,"base.modules.lock.json")
-                            .writeText(LibrarySet.lock(LibrarySet.catalog(this)))
+                        File(dir,"base.json").writeText(JSONObject().put("schema",2)
+                            .put("name",owner).put("runtime","godot").put("entry","project.godot")
+                            .put("renderer","gles").toString(2))
+                        File(dir,"project.godot").writeText(RuntimeSpec.EMPTY)
                     }
                 }
-                runOnUiThread { if(!isDestroyed) result.fold({ path -> save { load(owner,path) } },{output.text=it.message}) }
+                runOnUiThread { if(!isDestroyed) result.fold({ path -> save { load(owner,path) {
+                    output.text="Пустой проект. Добавьте сцену через JSON и задайте run/main_scene."
+                } } },{output.text=it.message}) }
             }
         }
     }
 
     private fun libraries() {
         val lab=BuildConfig.FLAVOR=="nativeLab"
-        val options=arrayOf("Создать Volume Lab (Godot 4)","Подключить веб-библиотеки…",
-            "Создать диагностику Web / WASM","Командные модули WASM","Лицензии")
+        val options=arrayOf("Новый пустой проект Godot","Подключить веб-библиотеки…",
+            "Встроенные веб-библиотеки","Командные модули WASM","Лицензии")
         AlertDialog.Builder(this).setTitle(if(lab) "Native Lab · ARM64 · Godot 4.7" else "BASE Lite · ARM64")
             .setItems(options) { _,i -> when(i) {
-                0 -> if(lab) createSample("volume_lab") else output.text="Нужна сборка BASE Native Lab"
+                0 -> if(lab) createGodot() else output.text="Нужна сборка BASE Native Lab"
                 1 -> call("open",f="base.json") { manifest ->
                     if (JSONObject(manifest).optString("runtime") !in listOf("web","html","browser")) {
                         output.text="Откройте веб-проект для подключения JS/WASM"
@@ -860,7 +869,7 @@ class MainActivity : Activity() {
                             } else checkPatch(patch.put("create",text).toString())
                         }.setNegativeButton("Отмена",null).show()
                 }
-                2 -> createSample("diagnostics")
+                2 -> output.text=LibrarySet.catalog(this).joinToString("\n"){it.getString("id")+" "+it.getString("version")}
                 3 -> modules()
                 4 -> {
                     val paths=mutableListOf("Godot-LICENSE.txt","Godot-COPYRIGHT.txt","Voxel-LICENSE.txt")

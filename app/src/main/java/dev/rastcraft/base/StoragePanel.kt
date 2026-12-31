@@ -261,7 +261,7 @@ internal class StoragePanel(
         val log=File(host.filesDir,LibrarySet.slot(owner)+".log")
         if(log.isFile) items += "Экспорт журнала Godot…" to {
             chooseFile("$owner.log"){uri->task("Журнал",{
-                log.inputStream().use { input-> resolver.output(uri).use { input.copyTo(it) } }
+                resolver.output(uri).use { out-> log.inputStream().use { it.copyTo(out) }; val stats=File(host.filesDir,LibrarySet.slot(owner)+".stats"); if(stats.isFile){out.write(10);stats.inputStream().use { it.copyTo(out) }} }
             }){report("Журнал экспортирован")}}
         }
         if (runCatching { JSONObject(ProjectIO.source(base,owner,"base.json").readText()).optString("id")=="nw_volume_lab" }.getOrDefault(false)) {

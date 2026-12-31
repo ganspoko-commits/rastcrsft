@@ -1,0 +1,20 @@
+# Only in an isolated CI checkout. No emulator fixture is included in distributed APKs.
+set -eu
+test "${GITHUB_ACTIONS:-}" = true
+rustup target add x86_64-linux-android wasm32-unknown-unknown
+bash tools/build-field.sh examples/rust_field
+export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
+cargo build --locked --manifest-path bridge/Cargo.toml --target x86_64-linux-android
+dir=app/src/nativeLab/jniLibs/x86_64
+mkdir -p "$dir"
+cp bridge/target/x86_64-linux-android/debug/libbase_bridge.so "$dir/"
+curl -fL --retry 3 https://github.com/Zylann/godot_voxel/releases/download/v1.7x/GodotVoxelExtension.zip -o "$RUNNER_TEMP/voxel.zip"
+echo "600737572a5e25541ba6f503e842a3717ba19afafa5474510a6ceff995a1d2d8  $RUNNER_TEMP/voxel.zip" | sha256sum -c -
+unzip -p "$RUNNER_TEMP/voxel.zip" addons/zylann.voxel/bin/libvoxel.android.template_release.x86_64.so >"$dir/libvoxel.so"
+sed -i "s/abiFilters 'arm64-v8a'/abiFilters 'x86_64'/;s@'\*\*/x86_64/\*\*'@'**/arm64-v8a/**'@;/preBuild.dependsOn verifyCore/d" app/build.gradle
+mkdir -p app/src/debug/assets
+cp -r examples/forge app/src/debug/assets/probe
+cp examples/rust_field/field.wasm app/src/debug/assets/probe/
+cp tools/Probe.kt app/src/nativeLab/java/dev/rastcraft/base/
+sed -i '/<application>/a\  <activity android:name=".Probe" android:exported="true"/>' app/src/nativeLab/AndroidManifest.xml
+gradle :app:assembleNativeLabDebug

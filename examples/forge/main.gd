@@ -29,11 +29,11 @@ func _ready():
     var args = OS.get_cmdline_user_args()
     automated = args.has("--selftest") and OS.has_feature("editor")
     var key := "forge-desktop"
-    if args.size() == 4 and args[0].length()==64 and args[0].is_valid_hex_number(false):
+    if args.size() >= 1 and args[0].length()==64 and args[0].is_valid_hex_number(false):
         key = args[0]
-        world_seed = int(args[1])
-        zoom = float(args[2])
-        radius = float(args[3])
+        if args.size() > 1: world_seed = int(args[1])
+        if args.size() > 2: zoom = float(args[2])
+        if args.size() > 3: radius = float(args[3])
     slot = "user://"+key+"-"+str(world_seed)+"-v1"
     if automated:
         slot = "user://test-"+str(OS.get_process_id())

@@ -14,4 +14,4 @@ jniLibs/
 /app/src/main/assets/pip.whl
 __pycache__/
 /examples/rust_field/field.wasm
-/app/src/main/assets/forge/field.wasm
+/examples/forge/field.wasm

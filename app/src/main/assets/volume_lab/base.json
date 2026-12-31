@@ -1,1 +1,0 @@
-{"schema":2,"id":"nw_volume_lab","name":"NaturalWorld · Volume Lab","runtime":"godot","entry":"res://lab/main.tscn","requires":["godot4","voxel_sdf"],"config":"world.json","saveFormat":1}

@@ -3,6 +3,7 @@ package dev.rastcraft.base
 import org.json.JSONObject
 
 internal object RuntimeSpec {
+    const val EMPTY="config_version=5\n[application]\nrun/main_scene=\"\"\n"
     fun entry(m: JSONObject): String {
         if (m.optString("runtime") != "godot") return Archives.safe(m.getString("entry"))
         if(m.optString("entry")=="project.godot"){

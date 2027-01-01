@@ -41,7 +41,7 @@ for i in $(seq 1 75); do
         exit 0
       fi
     done
-    tail -40 /tmp/relaunch.log
+    cat /tmp/relaunch.log
     exit 1
   fi
 done

@@ -49,9 +49,9 @@ func _ready():
     arrays[Mesh.ARRAY_VERTEX] = vertices
     arrays[Mesh.ARRAY_INDEX] = indices
     arrays[Mesh.ARRAY_NORMAL] = g.normals
-    var mesh = ArrayMesh.new()
-    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-    if mesh.get_surface_count() != 1 or mesh.surface_get_array_len(0) != 3:return
+    var surface_mesh = ArrayMesh.new()
+    surface_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    if surface_mesh.get_surface_count() != 1 or surface_mesh.surface_get_array_len(0) != 3:return
     print("MESH PASS normals area bounds ArrayMesh cancel reuse")
     if not bridge.submit(field, PackedByteArray([0,1]), 1.0):return
     while not bridge.ready():await get_tree().process_frame

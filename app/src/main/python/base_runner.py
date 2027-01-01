@@ -51,6 +51,12 @@ def execute(payload, bridge, packages=None):
     for op in ("circle", "position", "step", "gravity", "physics", "read_text"):
         setattr(base, op, method(op))
 
+    def sample(path, values, gain=1.0):
+        # Chaquopy converts a numeric sequence to Java float[] without JSON.
+        return list(bridge.sampleField(path, values, gain))
+
+    base.sample = sample
+
     ticks = 0
 
     def trace(frame, event, arg):

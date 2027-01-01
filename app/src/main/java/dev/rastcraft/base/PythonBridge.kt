@@ -14,6 +14,7 @@ class PythonBridge(private val activity: Activity, private val api: (String) -> 
     private var dialog: AlertDialog? = null
 
     fun cancelled() = stopped
+    external fun sampleField(path: String, values: FloatArray, gain: Float): FloatArray
     fun invokeNative(data: String): String {
         check(!stopped) { "Остановлено" }
         return api(data)

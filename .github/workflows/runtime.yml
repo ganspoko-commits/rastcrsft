@@ -32,7 +32,7 @@ jobs:
           rustup toolchain install 1.89.0 --profile minimal
           rustup override set 1.89.0
           python3 -m pip install Pillow soundfile==0.13.1 numpy
-          ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash tools/emulator.sh
+          CHECK_FIELDS=${{ matrix.vk }} ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018" bash tools/emulator.sh
       - uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

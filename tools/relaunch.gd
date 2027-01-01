@@ -30,6 +30,11 @@ func _ready():
         if not sound is AudioStream or sound.get_length() < 0.4:return
     print("MEDIA PASS png jpg jpeg webp wav mp3 ogg")
     bridge = ClassDB.instantiate("BaseRust")
+    var field_code = FileAccess.get_file_as_bytes("res://field.wasm")
+    if not bridge.submit(PackedFloat32Array([1,0,-1]),field_code,2.0):return
+    while not bridge.ready():await get_tree().process_frame
+    if bridge.take() != PackedFloat32Array([1.84,-0.16,-2.16]):return
+    print("SAMPLE PASS Godot")
     var field = PackedFloat32Array([1])
     var none = PackedByteArray()
     var vertices = PackedVector3Array([Vector3.ZERO, Vector3.UP, Vector3.RIGHT])

@@ -9,6 +9,7 @@ class Probe:Activity(){
         super.onCreate(state)
         if(state!=null)return
         if(!intent.getBooleanExtra("again",false)) checkSync()
+        if(!intent.getBooleanExtra("again",false) && intent.getBooleanExtra("vk",false)) checkFields()
         val owner="probe"
         val dir=File(filesDir,"projects/$owner")
         dir.mkdirs()

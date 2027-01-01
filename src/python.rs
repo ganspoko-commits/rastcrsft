@@ -124,3 +124,80 @@ fn session() -> Result<()> {
     }
     Ok(())
 }
+
+fn sample_field(name: &str, values: Vec<f32>, gain: f32) -> Result<Vec<f32>> {
+    SESSION.with_borrow(|slot| {
+        let w = slot
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Нет сеанса Python"))?;
+        crate::sample::run(w.resource::<assets::Assets>(), name, values, gain)
+    })
+}
+
+#[no_mangle]
+pub extern "system" fn Java_dev_rastcraft_base_PythonBridge_sampleField(
+    mut env: jni::JNIEnv,
+    _object: jni::objects::JObject,
+    path: jni::objects::JString,
+    values: jni::objects::JFloatArray,
+    gain: f32,
+) -> jni::sys::jfloatArray {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_> {
+        let name: String = env.get_string(&path)?.into();
+        let size = env.get_array_length(&values)?;
+        let mut data = vec![0.0; size as usize];
+        env.get_float_array_region(&values, 0, &mut data)?;
+        let output = sample_field(&name, data, gain)?;
+        let array = env.new_float_array(size)?;
+        env.set_float_array_region(&array, 0, &output)?;
+        Ok(array.into_raw())
+    }))
+    .unwrap_or_else(|_| Err(anyhow::anyhow!("Rust sample failed")));
+    result.unwrap_or_else(|e| {
+        if !env.exception_check().unwrap_or(true) {
+            let _ = env.throw_new("java/lang/IllegalArgumentException", e.to_string());
+        }
+        std::ptr::null_mut()
+    })
+}
+
+#[test]
+fn same_sample_across_core_runtimes() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let call = |cmd: &str, file: &str| crate::execute(dir.path(), "sample", cmd, file, "");
+    call("py", "main.py")?;
+    let root = dir.path().join("sample");
+    let wasm = wat::parse_str(
+        r#"(module
+        (func (export "sample") (param i32 f32) (result f32)
+         local.get 0 f32.convert_i32_s local.get 1 f32.add))"#,
+    )?;
+    std::fs::write(root.join("f.wasm"), wasm)?;
+    std::fs::write(
+        root.join("test.js"),
+        r#"base.sample("f.wasm",[1,2,-3],2).join(",")"#,
+    )?;
+    std::fs::write(
+        root.join("test.rhai"),
+        r#"let v=sample("f.wasm",[1,2.0,-3],2); v[0]==2.0 && v[1]==6.0 && v[2]==-2.0"#,
+    )?;
+    assert_eq!(call("current", "test.js")?, "2,6,-2");
+    assert_eq!(call("current", "test.rhai")?, "true");
+    call("run", "main.py")?;
+    assert_eq!(
+        sample_field("f.wasm", vec![1., 2., -3.], 2.)?,
+        vec![2., 6., -2.]
+    );
+    assert!(sample_field("../f.wasm", vec![1.], 1.).is_err());
+    assert!(sample_field("f.wasm", vec![f32::NAN], 1.).is_err());
+    std::fs::write(root.join("f.wasm"), [])?;
+    assert!(sample_field("f.wasm", vec![1.], 1.).is_err());
+    std::fs::write(root.join("f.wasm"), wat::parse_str("(module)")?)?;
+    assert!(sample_field("f.wasm", vec![1.], 1.)
+        .unwrap_err()
+        .to_string()
+        .contains("sample(i32"));
+    finish(false)?;
+    assert!(sample_field("f.wasm", vec![1.], 1.).is_err());
+    Ok(())
+}

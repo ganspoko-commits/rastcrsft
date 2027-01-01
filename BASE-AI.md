@@ -1,4 +1,4 @@
-# BASE 0.21.6
+# BASE 0.22.0-alpha1
 
 Новые проекты пусты. Образцы распространяются отдельно. Для Godot, WASM и pip используйте BASE-API-RU.md. Разделы ниже описывают предыдущие версии.
 
@@ -450,3 +450,6 @@ console.log(typeof surfaceNets)
 ```
 
 Нажмите «Сохранить» в сцене. Снимки разделены по имени каталога проекта и seed. При смене seed используется другой слот. Для переноса используйте «Экспорт мира Volume Lab…» и «Восстановить мир Volume Lab…» в меню хранилища. Перед восстановлением выберите тот же seed. Копирование каталога или ZIP проекта переносит настройки, снимок .bvl переносится отдельно.
+
+### 0.22.0-alpha1
+Для проекта с собственным field.wasm интерфейса base.sample.v1 доступны base.sample(path, values, gain) в Python и QuickJS, sample(path, values, gain) в Rhai и BaseRust.submit в Godot. См. BASE-API-RU.md и examples/sample. Не путай этот контракт с целочисленным WASM для module install и с WebView.

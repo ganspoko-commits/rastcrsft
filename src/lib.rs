@@ -1,5 +1,7 @@
 mod assets;
 mod design;
+mod field;
+mod sample;
 mod game;
 mod git;
 #[cfg(target_os = "android")]
@@ -64,6 +66,7 @@ fn prepare_game(
         }
     });
     registry::bind(&mut engine, base);
+    sample::bind(&mut engine, resources.clone());
     assets::bind(&mut engine, resources);
     scene::bind(&mut engine, &world);
     space::bind(&mut engine, &world);

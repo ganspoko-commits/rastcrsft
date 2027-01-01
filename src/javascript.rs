@@ -66,6 +66,12 @@ pub fn run(
             scene::advance(&mut w.lock().unwrap(),dt);
             Ok(())
         })?)?;
+        let fields=assets.clone();
+        api.set("sample",Function::new(ctx.clone(),move|c:Ctx,name:String,values:Vec<f64>,gain:f64|{
+            crate::sample::run(&fields,&name,values.into_iter().map(|n|n as f32).collect(),gain as f32)
+                .map(|v|v.into_iter().map(f64::from).collect::<Vec<_>>())
+                .map_err(|e|Exception::throw_message(&c,&e.to_string()))
+        })?)?;
         api.set("readText",Function::new(ctx.clone(),move|c:Ctx,name:String|{
             let bytes=assets.read(&name,0,1024*1024+1).map_err(|e|Exception::throw_message(&c,&e.to_string()))?;
             if bytes.len()>1024*1024{return Err(Exception::throw_message(&c,"Ресурс больше 1 МиБ"))}

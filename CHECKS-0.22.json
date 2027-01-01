@@ -1,0 +1,42 @@
+{
+  "revision": "0de235865bd6651e3b4e4d3926be46578a25976a",
+  "workflow": 53129009871,
+  "results": [
+    {
+      "name": "runtime (true, lavapipe)",
+      "id": 164521023338,
+      "arch": "x86_64",
+      "compute": "pass",
+      "cpu_threads": 2,
+      "godot": "4.7-stable (official)",
+      "os": "Android",
+      "renderer": "mobile",
+      "rust_wasm": "pass",
+      "voxel": true
+    },
+    {
+      "name": "runtime (false, swiftshader)",
+      "id": 164521023644,
+      "arch": "x86_64",
+      "compute": "pass",
+      "cpu_threads": 2,
+      "godot": "4.7-stable (official)",
+      "os": "Android",
+      "renderer": "mobile",
+      "rust_wasm": "pass",
+      "voxel": true
+    },
+    {
+      "name": "runtime (false, lavapipe)",
+      "id": 164521023804,
+      "arch": "x86_64",
+      "compute": "no_rendering_device",
+      "cpu_threads": 2,
+      "godot": "4.7-stable (official)",
+      "os": "Android",
+      "renderer": "gl_compatibility",
+      "rust_wasm": "pass",
+      "voxel": true
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+gradle.beforeProject { p ->
+ if (p.name=='app') p.tasks.register('auditResolved') {
+    doLast { p.configurations.nativeLabDebugRuntimeClasspath.incoming.resolutionResult.allComponents.each { c ->
+        if (c.moduleVersion != null) println "COMPONENT " + c.moduleVersion
+    }}
+ }
+}

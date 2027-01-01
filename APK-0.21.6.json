@@ -1,0 +1,62 @@
+{
+  "apk": "63e82bfdfb89157f3e3a02f5958ef7893b1ffb70cc3daed64225574981844953",
+  "abi": "arm64-v8a",
+  "native": {
+    "lib/arm64-v8a/libbase_bridge.so": {
+      "bytes": 3981096,
+      "sha256": "86a0878a0efc92f73f70448d7fb7da934106f3fa44d1e211a2a7f204cba1657d"
+    },
+    "lib/arm64-v8a/libbase_core.so": {
+      "bytes": 40810616,
+      "sha256": "6763f6809137f5a526e2ab25a59255dc9e903835708a391fb79f7dbd29fd12dd"
+    },
+    "lib/arm64-v8a/libbase_patch.so": {
+      "bytes": 940896,
+      "sha256": "38185217b8a89adf9054cbda27b9864fc011b27c03de981a21a763d18b55dd65"
+    },
+    "lib/arm64-v8a/libc++_shared.so": {
+      "bytes": 1374336,
+      "sha256": "c4c2fe5cbcb1fba0003a31fc7ab29a9bb12df6cc187ec45a806462540e83d93b"
+    },
+    "lib/arm64-v8a/libchaquopy_java.so": {
+      "bytes": 158664,
+      "sha256": "6f15e0d29c4d510a58e7590fa1fc10acdd55ef12acda6095a98da94f608aaf01"
+    },
+    "lib/arm64-v8a/libcrypto_chaquopy.so": {
+      "bytes": 3784,
+      "sha256": "e316322aafee29c518084f478c1f84fb6048dc489dd5aad8d0822fbece416483"
+    },
+    "lib/arm64-v8a/libcrypto_python.so": {
+      "bytes": 3715952,
+      "sha256": "c6b20b0ed4be44731123a4e0ccb0958abb14d467826a42a1999e0cdbf9c7afd7"
+    },
+    "lib/arm64-v8a/libgodot_android.so": {
+      "bytes": 71148032,
+      "sha256": "1095b1a68b074a582ecd5ee8fdb4976080613850e0f21aa7ed21cd21a2f6d013"
+    },
+    "lib/arm64-v8a/libpython3.12.so": {
+      "bytes": 6684192,
+      "sha256": "7b7c046c592bb2d527807014fa317b29933da697d59b769c4b75140f0b8e25b6"
+    },
+    "lib/arm64-v8a/libsqlite3_chaquopy.so": {
+      "bytes": 3784,
+      "sha256": "626ef9b3e6eb661df9513f7f79f6a0d197bcfb0b43f813663ed9d5e7fcace172"
+    },
+    "lib/arm64-v8a/libsqlite3_python.so": {
+      "bytes": 1178920,
+      "sha256": "fa355dda67c86b62f67026b7b5a8ec17732ee30e9e8280b86362b4e2a886548b"
+    },
+    "lib/arm64-v8a/libssl_chaquopy.so": {
+      "bytes": 3768,
+      "sha256": "70b94a18ae17a1b103cc0f52b3f5fa3f7740c6899eddb6fa3b1f16ba8051025b"
+    },
+    "lib/arm64-v8a/libssl_python.so": {
+      "bytes": 623688,
+      "sha256": "6c780070647187d8e4fca72f46e7be90ddb0e38000d2f5681c218fe12583ce5c"
+    },
+    "lib/arm64-v8a/libvoxel.so": {
+      "bytes": 7301800,
+      "sha256": "09d696b76112fbd0445a07d0ccc08fede1dee606d827a98611e5f4c1e12e79ec"
+    }
+  }
+}

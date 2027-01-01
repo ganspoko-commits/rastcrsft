@@ -8,6 +8,7 @@ for i in $(seq 1 75); do
   sleep 2
   adb shell run-as "$pkg" sh -c "'cat files/*.log'" > /tmp/engine.log 2>&1 || true
   adb logcat -d -s godot BASE_GPU >>/tmp/engine.log
+  if adb logcat -d -b crash | grep -q "Process: $pkg"; then adb logcat -d -b crash; exit 1; fi
   if [ "$(grep -c "Vulkan queue" /tmp/engine.log || true)" -ge 6 ]; then break; fi
   if grep -Eq "BaseRust=false|Android self-test assertion failed|SCRIPT ERROR|Unable to setup|cannot open shared object|ERROR:.*GDExtension" /tmp/engine.log; then break; fi
   if grep -q 'LAB PASS 16 chunks' /tmp/engine.log && grep -q 'Rust + WASM samples: 35594' /tmp/engine.log && grep -q 'BaseRust=true VoxelBuffer=true' /tmp/engine.log && grep -q 'frame_ms=' /tmp/engine.log; then

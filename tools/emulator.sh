@@ -4,10 +4,10 @@ test "${GITHUB_ACTIONS:-}" = true
 rustup target add x86_64-linux-android wasm32-unknown-unknown
 bash tools/build-field.sh examples/rust_field
 if [ "${CHECK_FIELDS:-false}" = true ]; then
-    sed -e "s/aarch64/x86_64/g;s/AARCH64/X86_64/g;s/--release//g;s@/release/@/debug/@g" native.sh > "$RUNNER_TEMP/native-test.sh"
+    sed -e "s/arm64-v8a/x86_64/g;s/aarch64/x86_64/g;s/AARCH64/X86_64/g;s/--release//g;s@/release/@/debug/@g" native.sh > "$RUNNER_TEMP/native-test.sh"
     export CARGO_PROFILE_DEV_DEBUG=0
     bash "$RUNNER_TEMP/native-test.sh"
-    sed -e "s/aarch64/x86_64/g;s/AARCH64/X86_64/g;s/--release//g;s@/release/@/debug/@g" patch.sh > "$RUNNER_TEMP/patch-test.sh"
+    sed -e "s/arm64-v8a/x86_64/g;s/aarch64/x86_64/g;s/AARCH64/X86_64/g;s/--release//g;s@/release/@/debug/@g" patch.sh > "$RUNNER_TEMP/patch-test.sh"
     bash "$RUNNER_TEMP/patch-test.sh"
 fi
 export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android28-clang"
@@ -37,3 +37,9 @@ sed -i '/<application>/a\  <provider android:name=".ProbeDocuments" android:auth
 cp tools/Probe.kt app/src/nativeLab/java/dev/rastcraft/base/
 sed -i '/<application>/a\  <activity android:name=".Probe" android:exported="true"/>' app/src/nativeLab/AndroidManifest.xml
 gradle :app:assembleNativeLabDebug
+if [ "${CHECK_FIELDS:-false}" = true ]; then
+    unzip -Z1 app/build/outputs/apk/nativeLab/debug/*.apk > "$RUNNER_TEMP/entries"
+    for lib in base_core base_patch base_bridge; do
+        grep -Fx "lib/x86_64/lib$lib.so" "$RUNNER_TEMP/entries"
+    done
+fi

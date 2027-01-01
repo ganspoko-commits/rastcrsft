@@ -60,4 +60,4 @@ with open(dest/'LIBRARIES-0.22.csv','w',encoding='utf-8-sig',newline='') as f:
     for (n,v,access,limits,fix),surfaces in sorted(rows.items()):
         writer.writerow([n,v,', '.join(sorted(surfaces)),access,limits,fix])
 print(len(rows),collections.Counter(x for surfaces in rows.values() for x in surfaces))
-(dest/'APK-0.21.6.json').write_text(json.dumps(dict(apk=sha(apk.read_bytes()),abi="arm64-v8a",native=binary),indent=2)+'\n')
+(dest/('APK-'+info['version']+'.json')).write_text(json.dumps(dict(apk=sha(apk.read_bytes()),abi="arm64-v8a",native=binary),indent=2)+'\n')

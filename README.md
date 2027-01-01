@@ -1,4 +1,4 @@
-# BASE • Native Rust Platform 0.21.5
+# BASE • Native Rust Platform 0.21.6
 
 В 0.21 см. [запуск пользовательских игр, JSON, Rust/WASM и pip](BASE-API-RU.md). Требования сборки зафиксированы в .github/workflows/android.yml.
 В 0.20 доступны две сборки с общим идентификатором приложения. Для Godot установите NativeLab. См. [отчёт и ограничения](REPORT-0.20.md), [API](BASE-AI.md), [лицензии](THIRD_PARTY_NOTICES.md). Для сборки также нужны Node.js 24 и Python 3.

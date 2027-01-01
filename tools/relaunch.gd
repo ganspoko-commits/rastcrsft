@@ -32,6 +32,27 @@ func _ready():
     bridge = ClassDB.instantiate("BaseRust")
     var field = PackedFloat32Array([1])
     var none = PackedByteArray()
+    var vertices = PackedVector3Array([Vector3.ZERO, Vector3.UP, Vector3.RIGHT])
+    var indices = PackedInt32Array([0,1,2])
+    if not bridge.submit_mesh(vertices, PackedInt32Array([0,-1,2])):return
+    while not bridge.ready():await get_tree().process_frame
+    if not bridge.take_mesh().is_empty() or not bridge.last_error().contains("indices[1]"):return
+    if not bridge.submit_mesh(vertices, indices) or not bridge.cancel():return
+    if not bridge.submit_mesh(vertices, indices) or bridge.submit(field, none, 1.0):return
+    while not bridge.ready():await get_tree().process_frame
+    if not bridge.take().is_empty():return
+    var g = bridge.take_mesh()
+    if g.is_empty() or g.area != 0.5 or g.triangles != 1 or g.degenerate != 0:return
+    if g.normals[0] != Vector3.BACK or g.min != Vector3.ZERO or g.max != Vector3(1,1,0):return
+    var arrays = []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = vertices
+    arrays[Mesh.ARRAY_INDEX] = indices
+    arrays[Mesh.ARRAY_NORMAL] = g.normals
+    var mesh = ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    if mesh.get_surface_count() != 1 or mesh.surface_get_array_len(0) != 3:return
+    print("MESH PASS normals area bounds ArrayMesh cancel reuse")
     if not bridge.submit(field, PackedByteArray([0,1]), 1.0):return
     while not bridge.ready():await get_tree().process_frame
     if not bridge.take().is_empty() or not bridge.last_error().contains("WASM module"):return

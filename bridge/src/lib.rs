@@ -1,3 +1,4 @@
+mod mesh;
 use godot::prelude::*;
 use std::{
     sync::{
@@ -18,11 +19,11 @@ unsafe impl ExtensionLibrary for Extension {
 }
 
 type Output = Result<Vec<f32>, String>;
-struct Job {
+struct Job<T = Vec<f32>> {
     cancel: Arc<AtomicBool>,
-    result: Arc<OnceLock<Output>>,
+    result: Arc<OnceLock<Result<T, String>>>,
 }
-impl Drop for Job {
+impl<T> Drop for Job<T> {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
     }
@@ -40,6 +41,12 @@ fn shutdown() {
     }
 }
 fn start(data: Vec<f32>, code: Vec<u8>, gain: f32) -> Result<Job, String> {
+    spawn("base-field", move |flag| transform(data, code, gain, flag))
+}
+fn spawn<T: Send + Sync + 'static>(
+    name: &str,
+    compute: impl FnOnce(&AtomicBool) -> Result<T, String> + Send + std::panic::UnwindSafe + 'static,
+) -> Result<Job<T>, String> {
     let cancel = Arc::new(AtomicBool::new(false));
     let result = Arc::new(OnceLock::new());
     let job = Job {
@@ -50,9 +57,9 @@ fn start(data: Vec<f32>, code: Vec<u8>, gain: f32) -> Result<Job, String> {
     let mut workers = WORKERS.lock().unwrap_or_else(|e| e.into_inner());
     workers.retain(|(_, handle)| !handle.is_finished());
     let worker = Builder::new()
-        .name("base-field".into())
+        .name(name.into())
         .spawn(move || {
-            let answer = std::panic::catch_unwind(|| transform(data, code, gain, &flag))
+            let answer = std::panic::catch_unwind(|| compute(&flag))
                 .unwrap_or_else(|_| Err("Rust worker failed".into()));
             let _ = result.set(answer);
         })
@@ -65,6 +72,7 @@ fn start(data: Vec<f32>, code: Vec<u8>, gain: f32) -> Result<Job, String> {
 #[class(base=RefCounted,init)]
 struct BaseRust {
     task: Option<Job>,
+    geometry: Option<Job<mesh::Geometry>>,
     error: GString,
 }
 
@@ -126,7 +134,7 @@ fn transform(mut data: Vec<f32>, wasm: Vec<u8>, gain: f32, cancel: &AtomicBool) 
 impl BaseRust {
     #[func]
     fn submit(&mut self, field: PackedFloat32Array, wasm: PackedByteArray, gain: f32) -> bool {
-        if self.task.is_some() {
+        if self.task.is_some() || self.geometry.is_some() {
             return false;
         }
         let data = field.to_vec();
@@ -144,8 +152,57 @@ impl BaseRust {
         }
     }
     #[func]
+    fn submit_mesh(&mut self, vertices: PackedVector3Array, indices: PackedInt32Array) -> bool {
+        if self.task.is_some() || self.geometry.is_some() {
+            return false;
+        }
+        let points = vertices.to_vec();
+        let triangles = indices.to_vec();
+        self.error = GString::new();
+        match spawn("base-mesh", move |flag| {
+            mesh::analyze(&points, &triangles, flag)
+        }) {
+            Ok(job) => {
+                self.geometry = Some(job);
+                true
+            }
+            Err(e) => {
+                self.error = e.into();
+                false
+            }
+        }
+    }
+
+    #[func]
+    fn take_mesh(&mut self) -> Dictionary {
+        let mut out = Dictionary::new();
+        if !self.ready() {
+            return out;
+        }
+        let Some(job) = self.geometry.take() else {
+            return out;
+        };
+        match job.result.get() {
+            Some(Ok(g)) => {
+                out.set("normals", PackedVector3Array::from(g.normals.as_slice()));
+                out.set("min", g.min);
+                out.set("max", g.max);
+                out.set("area", g.area);
+                out.set("triangles", g.triangles as i64);
+                out.set("degenerate", g.degenerate as i64);
+            }
+            Some(Err(message)) => {
+                self.error = message.as_str().into();
+                godot_error!("BaseRust::take_mesh: {}", message);
+            }
+            None => {}
+        }
+        out
+    }
+
+    #[func]
     fn cancel(&mut self) -> bool {
-        if self.task.take().is_none() {
+        if self.task.take().is_none() && self.geometry.take().is_none() {
             return false;
         }
         self.error = "Cancelled".into();
@@ -153,9 +210,13 @@ impl BaseRust {
     }
     #[func]
     fn ready(&self) -> bool {
-        self.task
+        self.geometry
             .as_ref()
             .is_some_and(|job| job.result.get().is_some())
+            || self
+                .task
+                .as_ref()
+                .is_some_and(|job| job.result.get().is_some())
     }
     #[func]
     fn take(&mut self) -> PackedFloat32Array {

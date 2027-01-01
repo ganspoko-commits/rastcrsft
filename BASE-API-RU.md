@@ -1,4 +1,4 @@
-# BASE 0.21.5 • Android ARM64 • справочник по Godot, Rust и Python
+# BASE 0.21.6 • Android ARM64 • справочник по Godot, Rust и Python
 
 ## Создание игры с нуля
 
@@ -140,3 +140,33 @@ func _ready():
 ### Ограничения
 
 BASE хранит рабочую копию на диске. Полная проверка читает все обычные файлы в обеих папках. Для больших проектов и облачных провайдеров учитывайте расход батареи и трафика. По умолчанию периодическая проверка выключена. Обмен идёт пофайлово. Провайдер должен поддерживать чтение, создание и переименование. Скрытые пути и пустые каталоги пропускаются. Не храните в проекте секреты.
+
+## BaseRust — индексированные сетки с 0.21.6
+
+```gdscript
+func prepare(points: PackedVector3Array, indices: PackedInt32Array):
+    var bridge = ClassDB.instantiate("BaseRust")
+    if not bridge.submit_mesh(points, indices):
+        push_error(bridge.last_error())
+        return null
+    while not bridge.ready():
+        await get_tree().process_frame
+    var g = bridge.take_mesh()
+    if g.is_empty():
+        push_error(bridge.last_error())
+        return null
+    var arrays = []
+    arrays.resize(Mesh.ARRAY_MAX)
+    arrays[Mesh.ARRAY_VERTEX] = points
+    arrays[Mesh.ARRAY_INDEX] = indices
+    arrays[Mesh.ARRAY_NORMAL] = g.normals
+    var mesh = ArrayMesh.new()
+    mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    return mesh
+```
+
+Вызывайте через `var mesh = await prepare(points, indices)`. Передайте непустую сетку с тройками индексов от нуля. Не меняйте исходные массивы до сборки ArrayMesh. Rust работает с копией. Соглашение Godot для лицевой стороны — обход по часовой стрелке. Сумма нормалей взвешена по площади. Для резких граней разделяйте вершины.
+
+В словаре take_mesh() поле normals содержит PackedVector3Array по числу вершин. min и max — границы всех вершин, включая неиспользуемые. area — суммарная площадь в локальных координатах. triangles включает и вырожденные треугольники, degenerate считает их отдельно. Нулевая сумма даёт нулевую нормаль.
+
+Один объект BaseRust обслуживает одну задачу submit или submit_mesh одновременно. Повторный запуск до получения результата вернёт false. Методы ready, cancel и last_error общие. После cancel не ожидайте ready. Для сетки используйте take_mesh, для поля take. Ошибку данных проверяйте после получения результата. Копирование массивов и создание ArrayMesh остаются на вызывающем потоке. Полный пример находится в examples/MeshCheck.json.

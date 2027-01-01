@@ -36,6 +36,7 @@ for i in $(seq 1 75); do
       if grep -q 'RELAUNCH PASS' /tmp/relaunch.log; then
         grep "MEDIA PASS" /tmp/relaunch.log
         grep "GLB PASS" /tmp/relaunch.log
+        grep "MESH PASS" /tmp/relaunch.log
         grep 'RELAUNCH PASS' /tmp/relaunch.log
         exit 0
       fi

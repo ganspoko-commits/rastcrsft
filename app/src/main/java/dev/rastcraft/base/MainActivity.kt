@@ -373,8 +373,43 @@ class MainActivity : Activity() {
             }.setNegativeButton("Отмена", null).show()
     }
 
+    private var foreground = false
+    private var scan: Transfer? = null
+    private fun idleEditor() = foreground && ready && !changing && !conflict &&
+        pendingWrites == 0 && sceneDialog?.isShowing != true && webPreview == null &&
+        editor.text.toString() == saved
+
+    private val watchFolder = object : Runnable {
+        override fun run() {
+            if (!foreground) return
+            editor.postDelayed(this, 30_000)
+            if (scan != null || !storage.watching(project) || !idleEditor()) return
+            val owner = project
+            val path = file
+            val target = revision
+            val job = Transfer {}
+            scan = job
+            worker.execute {
+                var refresh = false
+                val result = runCatching {
+                    job.checkActive()
+                    storage.sync(owner, job = job, pulled = { if (it == path) refresh = true })
+                }
+                runOnUiThread {
+                    scan = null
+                    if (job.cancelled || !foreground || owner != project || isDestroyed) return@runOnUiThread
+                    if (refresh && target === revision && idleEditor()) load(owner, path)
+                    result.onFailure { output.text = "Автосинхронизация • ${it.message}" }
+                        .onSuccess { if (it > 0) title("↔ $it") }
+                }
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        foreground = true
+        editor.postDelayed(watchFolder, 30_000)
         webPreview?.foreground()
         if (ready && !changing && !conflict && storage.linked(project) &&
             pendingWrites == 0 && sceneDialog?.isShowing != true && webPreview == null &&
@@ -382,6 +417,9 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        foreground = false
+        editor.removeCallbacks(watchFolder)
+        scan?.cancelled = true
         webPreview?.background()
         rememberCaret()
         if (!conflict) persist(false) {}

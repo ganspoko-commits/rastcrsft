@@ -215,7 +215,8 @@ internal class StoragePanel(
     }
 
     fun sync(owner: String, path: String? = null, pushOnly: Boolean = false,
-             job: Transfer = Transfer {}): Int = synchronized(syncLock) {
+             job: Transfer = Transfer {}, pulled: (String) -> Unit = {},
+             resolve: Pair<Divergence, Boolean>? = null, backup: (String?) -> Unit = {}): Int = synchronized(syncLock) {
         val uri = prefs.getString("link:$owner", null) ?: return@synchronized 0
         val stored = prefs.getString("hash:$owner", null) ?: error("Нет истории синхронизации")
         val json = JSONObject(stored)
@@ -227,7 +228,13 @@ internal class StoragePanel(
         val files = TreeStorage(resolver, Uri.parse(uri)).files(job)
         syncing = job
         try {
-            FolderSync(File(base, owner), files, job).sync(hashes, path, pushOnly)
+            val engine = FolderSync(File(base, owner), files, job)
+            if (resolve == null) engine.sync(hashes, path, pushOnly, pulled)
+            else {
+                check(path == resolve.first.path)
+                backup(engine.resolve(hashes, resolve.first, resolve.second))
+                1
+            }
         } finally {
             syncing = null
             val updated = if (path == null) JSONObject(hashes).toString()
@@ -238,11 +245,55 @@ internal class StoragePanel(
         }
     }
 
+    fun watching(owner: String) = linked(owner) && prefs.getBoolean("watch:$owner", false)
+
+    private fun manualSync(owner: String, current: String) {
+        task("Синхронизация", { job ->
+            try {
+                val count = sync(owner, job = job)
+                count to emptyList<Divergence>()
+            } catch (e: FolderConflicts) {
+                0 to e.entries
+            }
+        }) { (count, entries) ->
+            if (entries.isEmpty()) {
+                report("Синхронизация • изменений: $count")
+                imported(owner, current)
+                return@task
+            }
+            val names = entries.map { it.path }.toTypedArray()
+            AlertDialog.Builder(host).setTitle("Конфликты • ${entries.size}")
+                .setItems(names) { _, i ->
+                    val item = entries[i]
+                    fun choose(local: Boolean) {
+                        var copy: String? = null
+                        task("Восстановление", { job ->
+                            sync(owner, item.path, job = job, resolve = item to local, backup = { copy = it })
+                        }) {
+                            imported(owner, current)
+                            AlertDialog.Builder(host).setTitle("Синхронизировано")
+                                .setMessage(copy?.let { "Вторая версия сохранена в проекте\n$it" }
+                                    ?: "Файл восстановлен: ${item.path}")
+                                .setPositiveButton("Готово", null).show()
+                        }
+                    }
+                    val dialog = AlertDialog.Builder(host).setTitle(item.path)
+                        .setMessage(if (item.here != null && item.there != null)
+                            "Какую версию записать в обе папки? Вторая останется в Recovered внутри проекта."
+                            else "Файл отсутствует с одной стороны. Восстановить из оставшейся копии?")
+                        .setNegativeButton("Отмена", null)
+                    if (item.here != null) dialog.setPositiveButton("Из BASE") { _, _ -> choose(true) }
+                    if (item.there != null) dialog.setNeutralButton("Из Android") { _, _ -> choose(false) }
+                    dialog.show()
+                }.setNegativeButton("Закрыть", null).show()
+        }
+    }
+
     private fun disconnect(owner: String) {
         task("Отключение", {
             synchronized(syncLock) {
                 val tree = Uri.parse(prefs.getString("link:$owner", null)!!)
-                check(prefs.edit().remove("link:$owner").remove("hash:$owner").commit())
+                check(prefs.edit().remove("link:$owner").remove("hash:$owner").remove("watch:$owner").commit())
                 if (tree != folder) runCatching { resolver.releasePersistableUriPermission(tree, access) }
             }
         }) { report("Связь отключена. Файлы сохранены в обеих папках.") }
@@ -291,11 +342,12 @@ internal class StoragePanel(
             Unit
         }
         if (linked(owner)) {
-            items += "Синхронизировать сейчас" to {
-                task("Синхронизация", { sync(owner, job = it) }) {
-                    report("Синхронизация • изменений: $it")
-                    imported(owner, path)
-                }
+            items += "Синхронизировать сейчас" to { manualSync(owner, path) }
+            val active = watching(owner)
+            items += (if (active) "Отключить автосинхронизацию" else "Автосинхронизация каждые 30 с") to {
+                prefs.edit().putBoolean("watch:$owner", !active).apply()
+                report(if (active) "Автосинхронизация отключена" else
+                    "Включено • пока редактор активен, BASE сверяет содержимое всей папки в обе стороны")
             }
             items += "Отвязать проект от папки" to { disconnect(owner) }
         }

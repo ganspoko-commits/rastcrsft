@@ -80,4 +80,49 @@ class FolderSyncTest {
         assertThrows(IllegalStateException::class.java) { sync().sync(saved,"src/main",true) }
         assertEquals("version1",main.readText())
     }
+
+    private fun conflict(): Divergence {
+        sync().sync(saved)
+        main.writeText("local")
+        data["src/main"]="android"
+        return assertThrows(FolderConflicts::class.java) { sync().sync(saved) }.entries.single()
+    }
+
+    @Test fun resolveToAndroidAndKeepLocal() {
+        val item=conflict()
+        val backup=sync().resolve(saved,item,false)!!
+        assertEquals("android",main.readText())
+        assertEquals("local",File(folder.root,backup).readText())
+        assertEquals(1,sync().sync(saved))
+        assertEquals("local",data[backup])
+        assertEquals(0,sync().sync(saved))
+    }
+
+    @Test fun resolveToLocalAndKeepAndroid() {
+        val backup=sync().resolve(saved,conflict(),true)!!
+        assertEquals("local",data["src/main"])
+        assertEquals("android",File(folder.root,backup).readText())
+    }
+
+    @Test fun staleSelectionCannotOverwrite() {
+        val item=conflict()
+        data["src/main"]="newer"
+        assertThrows(IllegalStateException::class.java) { sync().resolve(saved,item,true) }
+        assertEquals("newer",data["src/main"])
+        assertEquals("local",main.readText())
+    }
+
+    @Test fun restoreMissingAndReportOnlyPulledFiles() {
+        val pulled=mutableListOf<String>()
+        sync().sync(saved,pulled={pulled.add(it)})
+        assertEquals(listOf("src/main"),pulled)
+        assertTrue(main.delete())
+        val missing=assertThrows(FolderConflicts::class.java){sync().sync(saved)}.entries.single()
+        assertNull(sync().resolve(saved,missing,false))
+        assertEquals("version1",main.readText())
+        data.clear()
+        val absent=assertThrows(FolderConflicts::class.java){sync().sync(saved)}.entries.single()
+        assertNull(sync().resolve(saved,absent,true))
+        assertEquals("version1",data["src/main"])
+    }
 }

@@ -8,6 +8,7 @@ class Probe:Activity(){
     override fun onCreate(state:Bundle?){
         super.onCreate(state)
         if(state!=null)return
+        if(!intent.getBooleanExtra("again",false)) checkSync()
         val owner="probe"
         val dir=File(filesDir,"projects/$owner")
         dir.mkdirs()

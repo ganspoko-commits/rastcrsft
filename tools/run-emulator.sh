@@ -23,6 +23,7 @@ for i in $(seq 1 75); do
     fi
     adb exec-out run-as "$pkg" cat files/probe.png > /tmp/scene.png
     python3 tools/frame.py /tmp/scene.png
+    adb logcat -d -s BASE_SYNC | grep "SAF PASS"
     for retry in $(seq 1 15); do
       if ! adb shell pidof "$pkg:game" >/dev/null; then break; fi
       sleep 1

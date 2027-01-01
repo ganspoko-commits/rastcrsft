@@ -21,6 +21,8 @@ sed -i "s/automated = args.has.*/automated = true/" app/src/debug/assets/probe/m
 sed -i '/for i in 12:await get_tree().physics_frame/a\    for frame in 6:await RenderingServer.frame_post_draw\n    get_viewport().get_texture().get_image().save_png("user://probe.png")' app/src/debug/assets/probe/main.gd
 sed -i -E 's/^    assert\((.*)\)$/    if not (\1): push_error("Android self-test assertion failed"); return/' app/src/debug/assets/probe/main.gd
 cp tools/relaunch.gd app/src/debug/assets/
+cp tools/SyncProbe.kt app/src/nativeLab/java/dev/rastcraft/base/
+sed -i '/<application>/a\  <provider android:name=".ProbeDocuments" android:authorities="dev.rastcraft.base.probe" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS"><intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter></provider>' app/src/nativeLab/AndroidManifest.xml
 cp tools/Probe.kt app/src/nativeLab/java/dev/rastcraft/base/
 sed -i '/<application>/a\  <activity android:name=".Probe" android:exported="true"/>' app/src/nativeLab/AndroidManifest.xml
 gradle :app:assembleNativeLabDebug

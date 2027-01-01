@@ -258,6 +258,14 @@ impl BaseRust {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    #[ignore = "requires BASE_FIELD_ARTIFACT from the module build"]
+    fn field_artifact() {
+        let code = std::fs::read(std::env::var("BASE_FIELD_ARTIFACT").unwrap()).unwrap();
+        assert!(!code.is_empty());
+        let result = transform(vec![0.0, 1.0], code, 1.0, &AtomicBool::new(false)).unwrap();
+        assert_eq!(result.len(), 2);
+    }
     use super::*;
     #[test]
     fn rejects_nonfinite_values() {

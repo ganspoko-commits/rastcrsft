@@ -33,11 +33,12 @@ for i in $(seq 1 75); do
     for retry in $(seq 1 40); do
       sleep 1
       adb logcat -d -s godot >/tmp/relaunch.log
-      if grep -q 'RELAUNCH PASS' /tmp/relaunch.log; then
+      if grep -q 'BASE_CAPS' /tmp/relaunch.log; then
         grep "MEDIA PASS" /tmp/relaunch.log
         grep "GLB PASS" /tmp/relaunch.log
         grep "MESH PASS" /tmp/relaunch.log
         grep 'RELAUNCH PASS' /tmp/relaunch.log
+        grep 'BASE_CAPS' /tmp/relaunch.log | grep '"rust_wasm":"pass"' | grep '"voxel":true'
         exit 0
       fi
     done

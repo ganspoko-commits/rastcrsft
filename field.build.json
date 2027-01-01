@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "abi": "base.sample.v1",
+  "crate": "examples/rust_field",
+  "name": "field"
+}

@@ -65,4 +65,4 @@ func _ready():
     while not bridge.ready():await get_tree().process_frame
     if bridge.take() != PackedFloat32Array([6]) or not bridge.last_error().is_empty():return
     print("RELAUNCH PASS uid wasm-error nonfinite cancel callback reuse")
-    get_tree().quit()
+    add_child(preload("res://check.gd").new())

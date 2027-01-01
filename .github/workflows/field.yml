@@ -1,10 +1,23 @@
 name: Build Godot field WASM
 on:
   workflow_dispatch:
+    inputs:
+      recipe:
+        description: Repository JSON recipe for a trusted Rust crate
+        required: true
+        default: field.build.json
+        type: string
+  push:
+    paths:
+      - field.build.json
+      - examples/rust_field/**
+      - tools/build_module.py
+      - .github/workflows/field.yml
 permissions:
   contents: read
 jobs:
   field:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,8 +26,13 @@ jobs:
       - run: |
           rustup toolchain install 1.89.0 --profile minimal --target wasm32-unknown-unknown
           rustup override set 1.89.0
-          bash tools/build-field.sh examples/rust_field
+      - run: python3 tools/test_module_build.py
+      - name: Build and verify ABI with the Godot bridge
+        env:
+          RECIPE: ${{ inputs.recipe || 'field.build.json' }}
+        run: python3 tools/build_module.py "$RECIPE" "$RUNNER_TEMP/field-out"
       - uses: actions/upload-artifact@v4
         with:
           name: field-wasm
-          path: examples/rust_field/field.wasm
+          path: ${{ runner.temp }}/field-out/
+          if-no-files-found: error

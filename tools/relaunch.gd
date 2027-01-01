@@ -35,6 +35,14 @@ func _ready():
     while not bridge.ready():await get_tree().process_frame
     if bridge.take() != PackedFloat32Array([1.84,-0.16,-2.16]):return
     print("SAMPLE PASS Godot")
+    var counter = FileAccess.get_file_as_bytes("res://counter.wasm")
+    if not bridge.submit_session(PackedFloat32Array([0,0]),counter,1.0):return
+    while not bridge.ready():await get_tree().process_frame
+    if bridge.take() != PackedFloat32Array([1,2]):return
+    if not bridge.submit_session(PackedFloat32Array([0]),PackedByteArray(),1.0):return
+    while not bridge.ready():await get_tree().process_frame
+    if bridge.take() != PackedFloat32Array([3]) or not bridge.sample_reset():return
+    print("SESSION PASS Godot")
     var field = PackedFloat32Array([1])
     var none = PackedByteArray()
     var vertices = PackedVector3Array([Vector3.ZERO, Vector3.UP, Vector3.RIGHT])

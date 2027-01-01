@@ -27,6 +27,7 @@ for i in $(seq 1 75); do
     adb logcat -d -s BASE_SYNC | grep "SAF PASS"
     if [ "$1" = true ]; then
       adb logcat -d -s BASE_FIELDS > /tmp/fields.log
+      grep "DESCRIPTION PASS" /tmp/fields.log
       for lang in QuickJS Rhai Python; do grep "SAMPLE PASS $lang" /tmp/fields.log; done
     fi
     for retry in $(seq 1 15); do
@@ -42,6 +43,7 @@ for i in $(seq 1 75); do
         grep "MEDIA PASS" /tmp/relaunch.log
         grep "GLB PASS" /tmp/relaunch.log
         grep "MESH PASS" /tmp/relaunch.log
+        grep "SESSION PASS Godot" /tmp/relaunch.log
         grep "SAMPLE PASS Godot" /tmp/relaunch.log
         grep 'RELAUNCH PASS' /tmp/relaunch.log
         grep 'BASE_CAPS' /tmp/relaunch.log | grep '"rust_wasm":"pass"' | grep '"voxel":true'

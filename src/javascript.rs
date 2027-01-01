@@ -66,6 +66,15 @@ pub fn run(
             scene::advance(&mut w.lock().unwrap(),dt);
             Ok(())
         })?)?;
+        let vm=crate::field::Session::default();
+        let reset=vm.clone();
+        api.set("sample_reset",Function::new(ctx.clone(),move||reset.reset())?)?;
+        let resources=assets.clone();
+        api.set("sample_session",Function::new(ctx.clone(),move|c:Ctx,name:String,values:Vec<f64>,gain:f64|{
+            crate::sample::session(&vm,&resources,&name,values.into_iter().map(|n|n as f32).collect(),gain as f32)
+                .map(|v|v.into_iter().map(f64::from).collect::<Vec<_>>())
+                .map_err(|e|Exception::throw_message(&c,&e.to_string()))
+        })?)?;
         let fields=assets.clone();
         api.set("sample",Function::new(ctx.clone(),move|c:Ctx,name:String,values:Vec<f64>,gain:f64|{
             crate::sample::run(&fields,&name,values.into_iter().map(|n|n as f32).collect(),gain as f32)

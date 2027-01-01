@@ -306,9 +306,26 @@ internal class StoragePanel(
         return WorldSave(host.filesDir,LibrarySet.slot(owner),cfg.getInt("seed"))
     }
     private var importWorld:String?=null
+    fun describe(owner: String) {
+        chooseFile("BASE-AI-"+BuildConfig.VERSION_NAME+".zip") { uri ->
+            task("Описание BASE", { job ->
+                val temp = File.createTempFile("spec-", ".zip", host.cacheDir)
+                try {
+                    temp.outputStream().use { out ->
+                        Description.export(host,owner,linked(owner),job,out) { cmd ->
+                            (host as MainActivity).sceneRequest(owner,"terminal",cmd)
+                        }
+                    }
+                    temp.inputStream().use { input -> resolver.output(uri).use { out -> job.copy(input,out,temp.length()) } }
+                } finally { temp.delete() }
+            }) { report("Описание BASE сохранено • $it Б") }
+        }
+    }
+
     fun menu(owner: String, path: String) {
         val tree = folder
         val items = mutableListOf<Pair<String, () -> Unit>>()
+        items += "Экспорт API для ИИ…" to { describe(owner) }
         val log=File(host.filesDir,LibrarySet.slot(owner)+".log")
         if(log.isFile) items += "Экспорт журнала Godot…" to {
             chooseFile("$owner.log"){uri->task("Журнал",{

@@ -1,4 +1,6 @@
-# BASE 0.22.0-alpha1
+# BASE 0.22.0-alpha2
+
+В alpha2 выполните describe. Сверяйте capabilities.json и modules.json с целевым устройством. Для сохранения состояния внутри запуска используйте sample_session и sample_reset по инструкции BASE-API-RU.md.
 
 Новые проекты пусты. Образцы распространяются отдельно. Для Godot, WASM и pip используйте BASE-API-RU.md. Разделы ниже описывают предыдущие версии.
 

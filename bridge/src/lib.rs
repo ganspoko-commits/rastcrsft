@@ -73,6 +73,8 @@ fn spawn<T: Send + Sync + 'static>(
 #[class(base=RefCounted,init)]
 struct BaseRust {
     task: Option<Job>,
+    session: field::Session,
+    persistent: bool,
     geometry: Option<Job<mesh::Geometry>>,
     error: GString,
 }
@@ -97,6 +99,42 @@ impl BaseRust {
                 false
             }
         }
+    }
+    #[func]
+    fn submit_session(
+        &mut self,
+        data: PackedFloat32Array,
+        code: PackedByteArray,
+        gain: f32,
+    ) -> bool {
+        if self.task.is_some() || self.geometry.is_some() {
+            return false;
+        }
+        let vm = self.session.clone();
+        let data = data.to_vec();
+        let code = code.to_vec();
+        self.error = GString::new();
+        match spawn("base-session", move |flag| {
+            vm.process(data, &code, gain, flag)
+        }) {
+            Ok(job) => {
+                self.task = Some(job);
+                self.persistent = true;
+                true
+            }
+            Err(e) => {
+                self.error = e.into();
+                false
+            }
+        }
+    }
+    #[func]
+    fn sample_reset(&mut self) -> bool {
+        if self.persistent {
+            return false;
+        }
+        self.session = field::Session::default();
+        true
     }
     #[func]
     fn submit_mesh(&mut self, vertices: PackedVector3Array, indices: PackedInt32Array) -> bool {
@@ -152,6 +190,10 @@ impl BaseRust {
         if self.task.take().is_none() && self.geometry.take().is_none() {
             return false;
         }
+        if self.persistent {
+            self.persistent = false;
+            self.session = field::Session::default();
+        }
         self.error = "Cancelled".into();
         true
     }
@@ -173,6 +215,7 @@ impl BaseRust {
         let Some(job) = self.task.take() else {
             return PackedFloat32Array::new();
         };
+        self.persistent = false;
         match job.result.get() {
             Some(Ok(v)) => PackedFloat32Array::from(v.as_slice()),
             Some(Err(message)) => {

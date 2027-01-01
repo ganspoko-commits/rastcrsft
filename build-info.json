@@ -1,5 +1,5 @@
 {
-  "version":"0.22.0-alpha1","abi":"arm64-v8a","minSdk":28,"targetSdk":35,
+  "version":"0.22.0-alpha2","abi":"arm64-v8a","minSdk":28,"targetSdk":35,
   "variants":["lite","nativeLab"], "rendererLab":"gl_compatibility","godotRust":"0.3.5","wasmi":"0.46.0","pip":"25.1.1",
   "godot":{"maven":"org.godotengine:godot:4.7.0.stable","commit":"5b4e0cb0fd279832bbdd69fed5354d4e5ad26f88","aarSha256":"e34b0a8ea4bb13faf545099b7cc3bdce379b14267436657087e1116e0c87075c"},
   "voxel":{"tag":"v1.7x","commit":"75d3c6d996ed2331c80edcd8c3ebc947afc0f041","type":"GDExtension","archiveSha256":"600737572a5e25541ba6f503e842a3717ba19afafa5474510a6ceff995a1d2d8","arm64Sha256":"09d696b76112fbd0445a07d0ccc08fede1dee606d827a98611e5f4c1e12e79ec"},

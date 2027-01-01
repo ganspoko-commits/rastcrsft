@@ -28,6 +28,7 @@ pub fn begin(
     );
     let payload = json!({"entry":entry,"source":source,"args":args}).to_string();
     world.insert_resource(assets);
+    world.insert_non_send_resource(crate::field::Session::default());
     SESSION.set(Some(world));
     Ok(payload)
 }
@@ -36,6 +37,8 @@ pub fn finish(commit: bool) -> Result<String> {
     if commit {
         ensure!(!STOP.load(Ordering::Relaxed), "Остановлено");
         let world = w.ok_or_else(|| anyhow::anyhow!("Нет сеанса Python"))?;
+        let mut world = world;
+        world.remove_non_send_resource::<crate::field::Session>();
         crate::game::publish(Arc::new(Mutex::new(world)), None);
     }
     Ok(String::new())
@@ -48,6 +51,10 @@ pub fn command(data: &str) -> Result<String> {
             .as_mut()
             .ok_or_else(|| anyhow::anyhow!("Нет сеанса Python"))?;
         let result = match op.as_str() {
+            "sample_reset" => {
+                w.non_send_resource::<crate::field::Session>().reset();
+                Value::Null
+            }
             "circle" => {
                 let (x, y, vx, vy, r, rgb): (f64, f64, f64, f64, f64, u32) =
                     serde_json::from_value(args)?;
@@ -141,13 +148,29 @@ pub extern "system" fn Java_dev_rastcraft_base_PythonBridge_sampleField(
     path: jni::objects::JString,
     values: jni::objects::JFloatArray,
     gain: f32,
+    persist: jni::sys::jboolean,
 ) -> jni::sys::jfloatArray {
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<_> {
         let name: String = env.get_string(&path)?.into();
         let size = env.get_array_length(&values)?;
         let mut data = vec![0.0; size as usize];
         env.get_float_array_region(&values, 0, &mut data)?;
-        let output = sample_field(&name, data, gain)?;
+        let output = if persist == 0 {
+            sample_field(&name, data, gain)?
+        } else {
+            SESSION.with_borrow(|slot| {
+                let w = slot
+                    .as_ref()
+                    .ok_or_else(|| anyhow::anyhow!("Нет сеанса Python"))?;
+                crate::sample::session(
+                    w.non_send_resource::<crate::field::Session>(),
+                    w.resource::<assets::Assets>(),
+                    &name,
+                    data,
+                    gain,
+                )
+            })?
+        };
         let array = env.new_float_array(size)?;
         env.set_float_array_region(&array, 0, &output)?;
         Ok(array.into_raw())

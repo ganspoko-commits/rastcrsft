@@ -53,9 +53,11 @@ def execute(payload, bridge, packages=None):
 
     def sample(path, values, gain=1.0):
         # Chaquopy converts a numeric sequence to Java float[] without JSON.
-        return list(bridge.sampleField(path, values, gain))
+        return list(bridge.sampleField(path, values, gain, False))
 
     base.sample = sample
+    base.sample_session = lambda path, values, gain=1.0: list(bridge.sampleField(path, values, gain, True))
+    base.sample_reset = method("sample_reset")
 
     ticks = 0
 

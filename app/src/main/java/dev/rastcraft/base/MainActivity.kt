@@ -572,6 +572,7 @@ class MainActivity : Activity() {
         val arg = parts.getOrNull(1)
         when (val cmd = parts.first()) {
             "godot" -> save { createGodot() }
+            "describe" -> storage.describe(project)
             "pip" -> save { call("pip",arg.orEmpty()) }
             "check" -> checkSyntax()
             "history" -> history()

@@ -22,7 +22,13 @@ sed -i "s/abiFilters 'arm64-v8a'/abiFilters 'x86_64'/;s@'\*\*/x86_64/\*\*'@'**/a
 mkdir -p app/src/debug/assets
 cp -r examples/sample app/src/debug/assets/sample
 cp examples/rust_field/field.wasm app/src/debug/assets/sample/
+base64 -d examples/session/counter.b64 >app/src/debug/assets/sample/counter.wasm
+for ext in js rhai py; do
+    echo >> "app/src/debug/assets/sample/main.$ext"
+    cat "examples/session/main.$ext" >> "app/src/debug/assets/sample/main.$ext"
+done
 cp -r examples/forge app/src/debug/assets/probe
+cp app/src/debug/assets/sample/counter.wasm app/src/debug/assets/probe/
 cp examples/capabilities/check.gd app/src/debug/assets/probe/check.gd
 python3 tools/media_probe.py
 python3 tools/glb_probe.py app/src/debug/assets/probe

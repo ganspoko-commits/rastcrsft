@@ -7,6 +7,20 @@ func receive(points, indices, materials):
         callback_ok = bridge.submit(PackedFloat32Array([3]), PackedByteArray(), 2.0)
 
 func _ready():
+    var scene = load("res://model.glb")
+    if not scene is PackedScene or scene != load("uid://c567"):return
+    var mesh = $Model/Mover
+    var material = mesh.get_active_material(0)
+    if not is_equal_approx(material.metallic, 0.25) or material.albedo_texture.get_width() != 4:return
+    var player = $Model/AnimationPlayer
+    player.play("Slide")
+    player.seek(0.5, true)
+    if not is_equal_approx(mesh.position.x, 1.0):return
+    var copy = scene.instantiate()
+    var independent = is_zero_approx(copy.get_node("Mover").position.x)
+    copy.free()
+    if not independent:return
+    print("GLB PASS texture material animation instances uid")
     if $Icon.texture == null or $Icon.texture != load("uid://b123"):return
     for ext in ["png", "jpg", "jpeg", "webp"]:
         var tex = load("res://tile." + ext)

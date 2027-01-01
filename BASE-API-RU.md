@@ -1,4 +1,4 @@
-# BASE 0.21.3 • Android ARM64 • справочник по Godot, Rust и Python
+# BASE 0.21.4 • Android ARM64 • справочник по Godot, Rust и Python
 
 ## Создание игры с нуля
 
@@ -110,3 +110,22 @@ func _ready():
 ```
 
 Зарезервирован base_media.gd. Поддерживаются PNG, JPG/JPEG, WebP, WAV, MP3 и Ogg Vorbis. BASE берёт UID из соседнего файла .import и читает исходник без кеша .godot/imported. Параметры сжатия, обработки и зацикливания из редактора не применяются. Обычный load синхронный. Для крупных файлов рассмотрите ResourceLoader.load_threaded_request. Звук загружается из файла целиком.
+
+## 3D-модели GLB в 0.21.4
+
+Экспортируйте самодостаточный glTF 2.0 Binary со встроенными текстурами. Поместите файл в каталог проекта, например models/robot.glb. Главной сценой остаётся .tscn. В ней можно указать GLB как внешний PackedScene или добавить его из скрипта узла Node3D.
+
+```gdscript
+func _ready():
+    var asset = load("res://models/robot.glb")
+    if not asset is PackedScene:
+        push_error("Не удалось открыть robot.glb")
+        return
+    var robot = asset.instantiate()
+    add_child(robot)
+    var player = robot.find_children("*", "AnimationPlayer", true, false)
+    if not player.is_empty() and player[0].has_animation("Walk"):
+        player[0].play("Walk")
+```
+
+Используйте фактическое имя анимации. Каждый instantiate создаёт своё дерево узлов. Материалы и сетки могут быть общими. Импорт выполняет GLTFDocument движка при первой загрузке. Большие модели могут задерживать запуск. После замены файла перезапустите проект. Переносится UID из .glb.import, параметры импорта редактора не применяются. Внешние зависимости, расширения сжатия, скелетные анимации и фоновые загрузки в этой версии отдельно не проверены.

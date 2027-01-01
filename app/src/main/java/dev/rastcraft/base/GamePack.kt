@@ -13,7 +13,7 @@ import java.util.zip.ZipOutputStream
 internal object GamePack {
     private val reserved = setOf("project.binary", "base_metrics.gd", "base_host.gd",
         "base_host.tscn", "base_media.gd", "base_uids.json")
-    private val media = setOf("png","jpg","jpeg","webp","wav","mp3","ogg")
+    private val media = setOf("png","jpg","jpeg","webp","wav","mp3","ogg","glb")
     private val plugins = setOf("so","gdextension","jar","apk","dex","pck","aar")
     private val headerUid = Regex("""(?:^|\s)uid\s*=\s*"(uid://[a-z0-9]+)"""")
     private val sidecarUid = Regex("""uid://[a-z0-9]+""")

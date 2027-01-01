@@ -15,13 +15,15 @@ class Probe:Activity(){
             check(File(dir,"main.tscn").isFile)
             File(dir,"project.godot").writeText("config_version=5\n[application]\nrun/main_scene=\"uid://dyr7wqwtxkq62\"\n")
             File(dir,"second.tscn").writeText("""
-                [gd_scene load_steps=2 format=3 uid="uid://dyr7wqwtxkq62"]
+                [gd_scene load_steps=4 format=3 uid="uid://dyr7wqwtxkq62"]
                 [ext_resource type="Script" path="res://relaunch.gd" id="1"]
                 [ext_resource type="Texture2D" path="res://tile.png" id="2"]
+                [ext_resource type="PackedScene" path="res://model.glb" id="3"]
                 [node name="Second" type="Node"]
                 script = ExtResource("1")
                 [node name="Icon" type="Sprite2D" parent="."]
                 texture = ExtResource("2")
+                [node name="Model" parent="." instance=ExtResource("3")]
             """.trimIndent())
             assets.open("relaunch.gd").use { input->File(dir,"relaunch.gd").outputStream().use { input.copyTo(it) } }
         } else for(name in assets.list("probe").orEmpty()){
